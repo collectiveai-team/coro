@@ -30,6 +30,11 @@ _ARTIFACTS = {
     "2a7ae133a5024390b7554d587d0cf637_tokenizer.vocab",
 }
 _SAMPLE_RATE = 16000
+# NeMo pads shorter inputs to this length on both sides, which shifts every
+# returned time later than the original audio (see _right_padded).
+_MIN_CTC_SAMPLES = _SAMPLE_RATE
+CTC_INPUT_PADDING = "right-pad-1s"
+"""Identifies how short inputs reach the CTC model; part of the cache fingerprint."""
 logger = get_logger(__name__)
 
 
@@ -59,7 +64,7 @@ class NemoCanaryWordAligner:
         with self._lock:
             get_forced_aligned_timestamps_with_external_model(
                 # NeMo accepts waveform lists but annotates only path lists.
-                audio=[audio],  # pyrefly: ignore[bad-argument-type]
+                audio=[_right_padded(audio)],  # pyrefly: ignore[bad-argument-type]
                 external_ctc_model=self._model,
                 main_model_predictions=[hypothesis],
                 batch_size=1,
@@ -70,6 +75,19 @@ class NemoCanaryWordAligner:
         if not isinstance(timestamps, dict) or "word" not in timestamps:
             raise ValueError("Canary CTC alignment did not return word times")
         return _aligned_words(text, timestamps["word"], len(audio) / _SAMPLE_RATE)
+
+
+def _right_padded(audio: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
+    """Pad a short window with trailing silence so time zero stays at its first sample.
+
+    NeMo's own minimum-length padding is split before and after the audio, so
+    its word times start late by the leading half and can fall past the end of
+    the original window.
+    """
+    import numpy as np
+
+    missing = _MIN_CTC_SAMPLES - len(audio)
+    return np.pad(audio, (0, missing)) if missing > 0 else audio
 
 
 def _aligned_words(
