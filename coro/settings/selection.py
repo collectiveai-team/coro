@@ -26,6 +26,10 @@ ASRDevice = Literal["auto", "cuda", "cpu"]
 CanaryAlignmentModel = Literal["canary-nemo", "omnilingual-ctc-int8"]
 DEFAULT_CANARY_ALIGNMENT_MODEL: CanaryAlignmentModel = "canary-nemo"
 OnnxVadSelector = Literal["enabled", "disabled"]
+SpeechSegmentationMode = Literal["enabled", "disabled"]
+SpeechSegmentationSelector = Literal["auto", "enabled", "disabled"]
+DEFAULT_SPEECH_SEGMENTATION_THRESHOLD = 0.5
+"""Silero speech probability threshold; onnx-asr's own default."""
 CanaryCudaDecoderStep = Literal["fp32-with-quantized-retry", "quantized"]
 DEFAULT_CANARY_CUDA_DECODER_STEP: CanaryCudaDecoderStep = "fp32-with-quantized-retry"
 DiarizationDevice = Literal["auto", "cuda", "cpu"]
@@ -46,6 +50,7 @@ class _SlugConfig(TypedDict):
     model_asr: str
     asr_quantization: str | None
     asr_decoder_quantization: str | None
+    asr_speech_segmentation: SpeechSegmentationMode
 
 
 # A slug names a complete, known-good ASR configuration so a `model_asr` value
@@ -56,24 +61,28 @@ MODEL_SLUGS: dict[str, _SlugConfig] = {
         "model_asr": "collectiveai/canary-1b-v2-onnx-split-int8",
         "asr_quantization": "static_qdq_v4_pct_excl",
         "asr_decoder_quantization": "dynamic_v1_quint8",
+        "asr_speech_segmentation": "disabled",
     },
     "parakeet-tdt-0.6b-v3": {
         "backend_asr": "onnx-asr",
         "model_asr": "nemo-parakeet-tdt-0.6b-v3",
         "asr_quantization": None,
         "asr_decoder_quantization": None,
+        "asr_speech_segmentation": "enabled",
     },
     "whisper-large-v3-turbo": {
         "backend_asr": "faster-whisper",
         "model_asr": "large-v3-turbo",
         "asr_quantization": None,
         "asr_decoder_quantization": None,
+        "asr_speech_segmentation": "disabled",
     },
     "whisper-large-v3": {
         "backend_asr": "faster-whisper",
         "model_asr": "large-v3",
         "asr_quantization": None,
         "asr_decoder_quantization": None,
+        "asr_speech_segmentation": "disabled",
     },
 }
 

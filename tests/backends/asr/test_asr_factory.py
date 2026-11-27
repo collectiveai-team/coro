@@ -207,6 +207,11 @@ def test_unknown_provider_raises():
         ),
         ("faster-whisper", {"asr_onnx_vad": "enabled"}, ["asr_onnx_vad"]),
         ("faster-whisper", {"asr_onnx_vad_threshold": 0.4}, ["asr_onnx_vad_threshold"]),
+        (
+            "faster-whisper",
+            {"asr_speech_segmentation_threshold": 0.4},
+            ["asr_speech_segmentation_threshold"],
+        ),
         ("onnx-genai", {"asr_max_concurrency": 8}, ["asr_max_concurrency"]),
         ("onnx-parakeet-prompt", {"asr_max_concurrency": 8}, ["asr_max_concurrency"]),
     ],
@@ -278,3 +283,54 @@ def test_build_emits_the_ignored_setting_warning(caplog):
         _build(settings)
 
     assert "CORO_ASR_COMPUTE_TYPE" in caplog.text
+
+
+# MARK: Speech Segmentation (ADR 0026)
+def test_the_parakeet_slug_builds_onnx_asr_with_vad_and_the_threshold():
+    settings = ServerSettings(_env_file=None, model_asr="parakeet-tdt-0.6b-v3")
+
+    options = _build(settings).options
+
+    assert (options["vad_enabled"], options["vad_threshold"]) == (True, 0.5)
+
+
+def test_parakeet_with_speech_segmentation_disabled_builds_onnx_asr_without_vad():
+    settings = ServerSettings(
+        _env_file=None, model_asr="parakeet-tdt-0.6b-v3", asr_speech_segmentation="disabled"
+    )
+
+    assert _build(settings).options["vad_enabled"] is False
+
+
+def test_a_raw_onnx_asr_model_builds_without_vad():
+    settings = ServerSettings(_env_file=None, backend_asr="onnx-asr", model_asr="m")
+
+    assert _build(settings).options["vad_enabled"] is False
+
+
+def test_enabled_speech_segmentation_warns_on_a_backend_without_it(caplog):
+    settings = ServerSettings(
+        _env_file=None, model_asr="whisper-large-v3-turbo", asr_speech_segmentation="enabled"
+    )
+    with caplog.at_level(logging.WARNING, logger="coro.backends.asr.factory"):
+        adapter = _build(settings)
+
+    assert "Speech Segmentation" in caplog.text
+    assert caplog.text.count("Speech Segmentation") == 1
+    assert "vad_enabled" not in adapter.options
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"model_asr": "parakeet-tdt-0.6b-v3"},
+        {"model_asr": "whisper-large-v3-turbo"},
+        {},
+    ],
+)
+def test_no_speech_segmentation_warning_where_it_applies_or_is_off(overrides, caplog):
+    settings = ServerSettings(_env_file=None, **overrides)
+    with caplog.at_level(logging.WARNING, logger="coro.backends.asr.factory"):
+        _build(settings)
+
+    assert "Speech Segmentation" not in caplog.text

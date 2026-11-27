@@ -19,6 +19,8 @@ from coro.settings.selection import (
     DiarizationLatencyTier,
     OnnxVadSelector,
     PipelineSelector,
+    SpeechSegmentationMode,
+    SpeechSegmentationSelector,
 )
 from coro.settings.server import ServerSettings, get_settings
 
@@ -36,6 +38,8 @@ __all__ = [
     "OnnxVadSelector",
     "PipelineSelector",
     "ServerSettings",
+    "SpeechSegmentationMode",
+    "SpeechSegmentationSelector",
     "get_log_settings",
     "get_settings",
     "host_environment",

@@ -65,6 +65,7 @@ _PROVIDER_SPECIFIC_SETTINGS: tuple[tuple[str, frozenset[str]], ...] = (
     ("asr_cuda_decoder_step", frozenset({"onnx-canary-split"})),
     ("asr_onnx_vad", frozenset({"onnx-asr"})),
     ("asr_onnx_vad_threshold", frozenset({"onnx-asr"})),
+    ("asr_speech_segmentation_threshold", frozenset({"onnx-asr"})),
     ("asr_max_concurrency", frozenset({"faster-whisper", "onnx-asr", "onnx-canary-split"})),
 )
 
@@ -107,6 +108,29 @@ def warn_ignored_asr_settings(settings: ServerSettings) -> list[str]:
         )
 
     return ignored
+
+
+def warn_unavailable_speech_segmentation(settings: ServerSettings) -> bool:
+    """Warn when Speech Segmentation is enabled for a backend that does not have it yet.
+
+    Only the ``onnx-asr`` backend applies Speech Segmentation today, through
+    onnx-asr VAD (ADR 0026). Elsewhere the resolved ``enabled`` has no effect.
+
+    Args:
+        settings: Server Startup Selection to inspect.
+
+    Returns:
+        Whether the warning was logged.
+
+    """
+    if settings.asr_speech_segmentation != "enabled" or settings.backend_asr == "onnx-asr":
+        return False
+    logger.warning(
+        "Speech Segmentation is enabled but not available yet for the '%s' ASR Backend "
+        "Provider (available for: onnx-asr). It will have no effect on this run.",
+        settings.backend_asr,
+    )
+    return True
 
 
 # MARK: Provider Builders
@@ -168,6 +192,7 @@ def build_asr_adapter(
     """
     provider = settings.backend_asr
     warn_ignored_asr_settings(settings)
+    warn_unavailable_speech_segmentation(settings)
     build = load_builder(provider)
 
     if provider == "onnx-asr":

@@ -12,6 +12,7 @@ from coro.settings.selection import (
     DEFAULT_CANARY_ALIGNMENT_MODEL,
     DEFAULT_CANARY_CUDA_DECODER_STEP,
     DEFAULT_MODEL_SLUG,
+    DEFAULT_SPEECH_SEGMENTATION_THRESHOLD,
     FP32_QUANTIZATION_SENTINEL,
     MODEL_SLUGS,
     ASRBackendProvider,
@@ -23,8 +24,10 @@ from coro.settings.selection import (
     DiarizationLatencyTier,
     OnnxVadSelector,
     PipelineSelector,
+    SpeechSegmentationSelector,
 )
 from coro.settings.cache import ASRCacheSettings
+from coro.settings.speech_segmentation import resolve_speech_segmentation
 from coro.settings.windowing import ASRWindowSettings
 
 
@@ -121,11 +124,25 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
         "only consult it when detection never yields a language. Server Warmup "
         "also passes it explicitly.",
     )
+    asr_speech_segmentation: SpeechSegmentationSelector = Field(
+        default="auto",
+        description="Speech Segmentation: decode only the speech of each ASR Windowing "
+        "window. 'auto' follows the Model Slug (enabled for parakeet-tdt-0.6b-v3, "
+        "disabled for the other slugs and for a raw model_asr). Applies only to the "
+        "onnx-asr backend for now, through onnx-asr VAD; other backends log that it "
+        "has no effect. Holds the resolved value, never 'auto', after validation. "
+        "See ADR 0026.",
+    )
+    asr_speech_segmentation_threshold: float = Field(
+        default=DEFAULT_SPEECH_SEGMENTATION_THRESHOLD,
+        description="Silero speech probability threshold for Speech Segmentation.",
+    )
     asr_onnx_vad: OnnxVadSelector = Field(
         default="disabled",
         description="Enable Silero VAD speech segmentation for the onnx-asr backend "
         "(via onnx_asr.load_vad('silero')). Ignored by the faster-whisper and "
-        "onnx-genai backends.",
+        "onnx-genai backends. Decides only while asr_speech_segmentation is 'auto'; "
+        "after validation it holds whether onnx-asr VAD is in use. See ADR 0026.",
     )
     asr_onnx_vad_threshold: float | None = Field(
         default=None,
@@ -246,7 +263,7 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
     # Derived Defaults ------------------------------------------------------
     @model_validator(mode="after")
     def resolve_model_slug(self) -> ServerSettings:
-        """Resolve model_asr's slug into backend_asr, model_asr and quantization.
+        """Resolve model_asr's slug into backend, model, quantization and Speech Segmentation.
 
         Precedence: an operator-set value always wins over the slug's own
         default; the slug only fills fields the operator left unset. A
@@ -287,6 +304,19 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
             self.asr_quantization = None
         if self.asr_decoder_quantization == FP32_QUANTIZATION_SENTINEL:
             self.asr_decoder_quantization = None
+
+        resolution = resolve_speech_segmentation(
+            requested=self.asr_speech_segmentation,
+            threshold=self.asr_speech_segmentation_threshold,
+            slug_default=slug["asr_speech_segmentation"] if slug is not None else None,
+            backend_asr=self.backend_asr,
+            asr_onnx_vad=self.asr_onnx_vad,
+            asr_onnx_vad_threshold=self.asr_onnx_vad_threshold,
+            explicit_fields=self._explicit_fields,
+        )
+        self.asr_speech_segmentation = resolution.speech_segmentation
+        self.asr_onnx_vad = resolution.asr_onnx_vad
+        self.asr_onnx_vad_threshold = resolution.asr_onnx_vad_threshold
         return self
 
     @model_validator(mode="after")

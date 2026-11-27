@@ -231,3 +231,64 @@ def test_cuda_decoder_step_changes_the_canary_fingerprint_on_cuda():
 def test_cuda_decoder_step_is_a_no_op_on_cpu():
     canary = {"backend_asr": "onnx-canary-split", "asr_device": "cpu"}
     assert _fingerprint(**canary, asr_cuda_decoder_step="quantized") == _fingerprint(**canary)
+
+
+# MARK: Speech Segmentation (ADR 0026)
+def _slug_fingerprint(**overrides) -> str:
+    settings = ServerSettings(_env_file=None, asr_device="cpu", **overrides)
+    return asr_fingerprint(settings, honours_prompt=False)
+
+
+def test_the_canary_default_fingerprint_matches_its_explicit_pre_change_configuration():
+    explicit = _slug_fingerprint(
+        backend_asr="onnx-canary-split",
+        model_asr="collectiveai/canary-1b-v2-onnx-split-int8",
+        asr_quantization="static_qdq_v4_pct_excl",
+        asr_decoder_quantization="dynamic_v1_quint8",
+    )
+    assert _slug_fingerprint() == explicit
+
+
+@pytest.mark.parametrize(
+    ("slug", "backend", "model"),
+    [
+        ("whisper-large-v3-turbo", "faster-whisper", "large-v3-turbo"),
+        ("whisper-large-v3", "faster-whisper", "large-v3"),
+    ],
+)
+def test_a_disabled_slug_keeps_the_fingerprint_of_its_raw_configuration(slug, backend, model):
+    assert _slug_fingerprint(model_asr=slug) == _slug_fingerprint(
+        backend_asr=backend, model_asr=model
+    )
+
+
+def test_speech_segmentation_disabled_records_no_key_of_its_own():
+    components = fingerprint_components(_settings(), honours_prompt=False)
+    names = [name for name, _ in components.provider_settings]
+
+    assert names == ["asr_quantization", "asr_onnx_vad", "asr_onnx_vad_threshold"]
+    assert dict(components.provider_settings)["asr_onnx_vad"] == "disabled"
+
+
+def test_parakeet_records_onnx_asr_vad_in_use_and_its_threshold():
+    components = fingerprint_components(
+        ServerSettings(_env_file=None, model_asr="parakeet-tdt-0.6b-v3"), honours_prompt=False
+    )
+    recorded = dict(components.provider_settings)
+
+    assert (recorded["asr_onnx_vad"], recorded["asr_onnx_vad_threshold"]) == ("enabled", 0.5)
+
+
+def test_parakeet_keys_match_the_explicit_onnx_asr_vad_configuration():
+    explicit = _slug_fingerprint(
+        backend_asr="onnx-asr",
+        model_asr="nemo-parakeet-tdt-0.6b-v3",
+        asr_onnx_vad="enabled",
+        asr_onnx_vad_threshold=0.5,
+    )
+    assert _slug_fingerprint(model_asr="parakeet-tdt-0.6b-v3") == explicit
+
+
+def test_parakeet_keys_change_from_the_configuration_without_vad():
+    without_vad = _slug_fingerprint(backend_asr="onnx-asr", model_asr="nemo-parakeet-tdt-0.6b-v3")
+    assert _slug_fingerprint(model_asr="parakeet-tdt-0.6b-v3") != without_vad

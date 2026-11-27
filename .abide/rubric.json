@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "compiledAt": "2026-11-29T06:14:24Z",
+  "compiledAt": "2026-11-29T06:19:52Z",
   "compiledBy": "botica 0.18.1",
   "manual": true,
   "sources": [
@@ -286,6 +286,7 @@
         "tests/test_offline_attached.py",
         "tests/test_offline_run.py",
         "tests/test_settings.py",
+        "tests/test_settings_speech_segmentation.py",
         "tests/test_supported_endpoint_set.py",
         "tests/api/test_api_contract_documents.py",
         "tests/api/test_api_utterances.py",
@@ -571,6 +572,7 @@
         "tests/test_offline_attached.py",
         "tests/test_offline_run.py",
         "tests/test_settings.py",
+        "tests/test_settings_speech_segmentation.py",
         "tests/test_supported_endpoint_set.py",
         "tests/api/**",
         "tests/backends/**",
@@ -740,6 +742,7 @@
         "tests/test_offline_attached.py",
         "tests/test_offline_run.py",
         "tests/test_settings.py",
+        "tests/test_settings_speech_segmentation.py",
         "tests/test_supported_endpoint_set.py",
         "tests/api/**",
         "tests/backends/**",

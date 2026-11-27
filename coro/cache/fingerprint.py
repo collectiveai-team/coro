@@ -59,6 +59,9 @@ costs one recomputation rather than a wrong answer.
 # leakage-warning table: the concurrency knobs there are honoured but cannot
 # change a prediction (determinism under concurrency was measured), so including
 # them would cost hit rate for no correctness gain.
+# Speech Segmentation has no entry of its own: on onnx-asr, the only backend it
+# applies to (ADR 0026), the settings resolve it into asr_onnx_vad and its
+# threshold, so a disabled configuration keeps the key it had before it existed.
 PREDICTION_AFFECTING_SETTINGS: tuple[tuple[str, frozenset[str]], ...] = (
     ("asr_compute_type", frozenset({"faster-whisper"})),
     ("asr_quantization", frozenset({"onnx-asr", "onnx-parakeet-prompt", "onnx-canary-split"})),
