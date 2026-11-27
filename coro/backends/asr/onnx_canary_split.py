@@ -146,7 +146,10 @@ via ``asyncio.to_thread``, so per-thread storage makes overlapping windows on
 one shared instance race-free without any locking. Each ``_decoding`` call
 starts with empty ``decoder_mems``, so the first step per thread recomputes the
 K/V tensors -- a later window on the same thread never reuses an earlier
-window's cache. ONNX Runtime ``InferenceSession.run`` is thread-safe, so the
+window's cache. When the decoder step runs on CUDA, the same thread-local
+holder keeps the window's I/O binding instead, with the K/V tensors and
+``decoder_mems`` on the device (``onnx_canary_split_iobinding.py``).
+ONNX Runtime ``InferenceSession.run`` is thread-safe, so the
 three sessions themselves stay shared. Load is bounded by an
 :class:`AdmissionController` sized the same way ``onnx-asr`` sizes its own:
 permit count from ``asr_max_concurrency`` (0 auto-sizes from the core count).
