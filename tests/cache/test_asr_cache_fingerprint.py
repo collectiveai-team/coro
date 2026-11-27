@@ -289,6 +289,22 @@ def test_parakeet_keys_match_the_explicit_onnx_asr_vad_configuration():
     assert _slug_fingerprint(model_asr="parakeet-tdt-0.6b-v3") == explicit
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"asr_onnx_vad": "enabled"},
+        {"asr_speech_segmentation": "enabled"},
+        {"asr_speech_segmentation": "enabled", "asr_speech_segmentation_threshold": 0.5},
+    ],
+)
+def test_onnx_asr_vad_at_threshold_0_5_has_one_key_however_it_is_set(overrides):
+    raw = {"backend_asr": "onnx-asr", "model_asr": "nemo-parakeet-tdt-0.6b-v3"}
+
+    assert _slug_fingerprint(**raw, **overrides) == _slug_fingerprint(
+        model_asr="parakeet-tdt-0.6b-v3"
+    )
+
+
 def test_parakeet_keys_change_from_the_configuration_without_vad():
     without_vad = _slug_fingerprint(backend_asr="onnx-asr", model_asr="nemo-parakeet-tdt-0.6b-v3")
     assert _slug_fingerprint(model_asr="parakeet-tdt-0.6b-v3") != without_vad

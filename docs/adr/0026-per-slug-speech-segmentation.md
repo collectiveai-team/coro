@@ -57,3 +57,17 @@ The default slug, `canary-1b-v2`, is unchanged.
 `coro/backends/asr/speech_segmentation.py` adds the Speech Segmentation ASR Adapter, so `enabled` now applies on every backend and the startup warning is gone. `build_asr_adapter_stack` builds, outermost first: `CachingASRAdapter`, Speech Segmentation, `LazyASRAdapter`, the backend adapter. Silero runs on CPU. On `onnx-asr`, while `asr_onnx_vad` is `enabled` after resolution (Parakeet by default), onnx-asr VAD keeps carrying Speech Segmentation and the wrapper is not added, so the two never stack.
 
 When the wrapper is added, the ASR Fingerprint records `asr_speech_segmentation`, its threshold and the `onnx-asr` version. When it is not, nothing is added, so the keys above do not change.
+
+## Update: the onnx-asr VAD settings are deprecated (#153, issue 04b)
+
+`CORO_ASR_ONNX_VAD` and `CORO_ASR_ONNX_VAD_THRESHOLD` (and `--asr-onnx-vad`, `--asr-onnx-vad-threshold`) are deprecated aliases of `CORO_ASR_SPEECH_SEGMENTATION` and `CORO_ASR_SPEECH_SEGMENTATION_THRESHOLD`. This replaces the rules of the section "onnx-asr VAD carries Speech Segmentation for now":
+
+- An alias applies only on `onnx-asr`, only when the operator set it, and only when the setting it stands for is not set. It then sets that setting.
+- When both are set, the new setting wins.
+- On every other backend the aliases have no effect; the ignored-setting warning of `coro/backends/asr/factory.py` reports them.
+- Each alias used on `onnx-asr` logs one warning when the ASR adapter is built: a deprecation warning, or, when both are set, a warning that names both.
+- An unset threshold is 0.5. A VAD turned on by `CORO_ASR_ONNX_VAD` with no threshold now gets 0.5 instead of `None`; onnx-asr's Silero default is 0.5 (`onnx_asr/models/silero.py`), so predictions do not change.
+
+The ASR Fingerprint records the resolved threshold, so `CORO_ASR_ONNX_VAD=enabled` with no threshold now has the same key as `parakeet-tdt-0.6b-v3` and as `CORO_ASR_SPEECH_SEGMENTATION=enabled` on `onnx-asr`: one key for onnx-asr VAD at 0.5. The window cache entries of that one configuration, written under the `None` key, are no longer read.
+
+On `onnx-asr`, a resolved `enabled` still uses onnx-asr VAD, for Parakeet and for any other model, until issue 05.

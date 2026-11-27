@@ -139,15 +139,16 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
     )
     asr_onnx_vad: OnnxVadSelector = Field(
         default="disabled",
-        description="Enable Silero VAD speech segmentation for the onnx-asr backend "
-        "(via onnx_asr.load_vad('silero')). Ignored by the faster-whisper and "
-        "onnx-genai backends. Decides only while asr_speech_segmentation is 'auto'; "
-        "after validation it holds whether onnx-asr VAD is in use. See ADR 0026.",
+        description="Deprecated alias of asr_speech_segmentation on the onnx-asr "
+        "backend, used only when asr_speech_segmentation is not set; ignored by every "
+        "other backend. After validation it holds whether onnx-asr VAD is in use. "
+        "See ADR 0026.",
     )
     asr_onnx_vad_threshold: float | None = Field(
         default=None,
-        description="Optional Silero VAD speech probability threshold for the onnx-asr "
-        "backend; only used when asr_onnx_vad is 'enabled'. None uses onnx-asr's default.",
+        description="Deprecated alias of asr_speech_segmentation_threshold on the "
+        "onnx-asr backend, used only when that threshold is not set. After validation "
+        "it holds the onnx-asr VAD threshold while onnx-asr VAD is in use.",
     )
     backend_diarization: DiarizationBackendProvider = Field(
         default="none",
@@ -315,6 +316,7 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
             explicit_fields=self._explicit_fields,
         )
         self.asr_speech_segmentation = resolution.speech_segmentation
+        self.asr_speech_segmentation_threshold = resolution.speech_segmentation_threshold
         self.asr_onnx_vad = resolution.asr_onnx_vad
         self.asr_onnx_vad_threshold = resolution.asr_onnx_vad_threshold
         return self

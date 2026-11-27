@@ -1,4 +1,4 @@
-"""Resolution of the Speech Segmentation setting against the slug and onnx-asr VAD (ADR 0026)."""
+"""Resolution of Speech Segmentation and its deprecated onnx-asr VAD aliases (ADR 0026)."""
 
 from __future__ import annotations
 
@@ -14,12 +14,19 @@ from coro.settings.selection import (
 if TYPE_CHECKING:
     from coro.settings.server import ServerSettings
 
+# Each deprecated onnx-asr VAD setting and the Speech Segmentation setting it is an alias of.
+ONNX_VAD_ALIASES: tuple[tuple[str, str], ...] = (
+    ("asr_onnx_vad", "asr_speech_segmentation"),
+    ("asr_onnx_vad_threshold", "asr_speech_segmentation_threshold"),
+)
+
 
 @dataclass(frozen=True)
 class SpeechSegmentationResolution:
     """The resolved Speech Segmentation and the onnx-asr VAD settings that follow from it."""
 
     speech_segmentation: SpeechSegmentationMode
+    speech_segmentation_threshold: float
     asr_onnx_vad: OnnxVadSelector
     asr_onnx_vad_threshold: float | None
 
@@ -34,19 +41,19 @@ def resolve_speech_segmentation(
     asr_onnx_vad_threshold: float | None,
     explicit_fields: frozenset[str],
 ) -> SpeechSegmentationResolution:
-    """Resolve ``auto`` and combine Speech Segmentation with the onnx-asr VAD settings.
+    """Resolve ``auto`` and the deprecated onnx-asr VAD aliases.
 
     ``auto`` takes the slug's default, or ``disabled`` for a raw ``model_asr``.
-    On the ``onnx-asr`` backend the result drives onnx-asr VAD, and
-    ``asr_onnx_vad`` ends equal to it. An explicitly set ``asr_onnx_vad``
-    decides there while ``asr_speech_segmentation`` is ``auto``. Other backends
-    keep ``asr_onnx_vad`` as given.
+    On the ``onnx-asr`` backend, ``asr_onnx_vad`` and ``asr_onnx_vad_threshold``
+    are aliases of ``asr_speech_segmentation`` and its threshold: each applies
+    only when the operator set it and did not set the new setting. The result
+    drives onnx-asr VAD, so ``asr_onnx_vad`` ends equal to the resolved
+    Speech Segmentation and, when it is enabled, ``asr_onnx_vad_threshold``
+    ends equal to the resolved threshold (0.5 when neither is set, onnx-asr's
+    own default). A disabled VAD keeps ``asr_onnx_vad_threshold`` as given, so
+    the ASR Fingerprint of a disabled configuration does not change.
 
-    The threshold applies only when onnx-asr VAD ends enabled. An explicit
-    ``asr_speech_segmentation_threshold`` wins, then an explicit
-    ``asr_onnx_vad_threshold``. When neither is set, a VAD turned on by
-    Speech Segmentation uses ``threshold`` and a VAD turned on by
-    ``asr_onnx_vad`` keeps ``None``, onnx-asr's own default.
+    Other backends ignore the aliases and keep ``asr_onnx_vad`` as given.
 
     Args:
         requested: The ``asr_speech_segmentation`` value before resolution.
@@ -61,25 +68,54 @@ def resolve_speech_segmentation(
         The resolved values, never ``auto``.
 
     """
-    mode: SpeechSegmentationMode = (
-        (slug_default or "disabled") if requested == "auto" else requested
-    )
+    onnx_asr = backend_asr == "onnx-asr"
+    selector: SpeechSegmentationSelector = requested
+    if onnx_asr and _alias_applies("asr_onnx_vad", explicit_fields):
+        selector = asr_onnx_vad
+    mode: SpeechSegmentationMode = (slug_default or "disabled") if selector == "auto" else selector
 
-    if backend_asr != "onnx-asr":
-        return SpeechSegmentationResolution(mode, asr_onnx_vad, asr_onnx_vad_threshold)
+    if not onnx_asr:
+        return SpeechSegmentationResolution(mode, threshold, asr_onnx_vad, asr_onnx_vad_threshold)
 
-    legacy = requested == "auto" and "asr_onnx_vad" in explicit_fields
-    if legacy:
-        mode = asr_onnx_vad
-    if mode == "disabled":
-        return SpeechSegmentationResolution(mode, "disabled", asr_onnx_vad_threshold)
-
-    vad_threshold = asr_onnx_vad_threshold
-    if "asr_speech_segmentation_threshold" in explicit_fields or (
-        vad_threshold is None and not legacy
+    if (
+        _alias_applies("asr_onnx_vad_threshold", explicit_fields)
+        and asr_onnx_vad_threshold is not None
     ):
-        vad_threshold = threshold
-    return SpeechSegmentationResolution(mode, "enabled", vad_threshold)
+        threshold = asr_onnx_vad_threshold
+    if mode == "disabled":
+        return SpeechSegmentationResolution(mode, threshold, "disabled", asr_onnx_vad_threshold)
+    return SpeechSegmentationResolution(mode, threshold, "enabled", threshold)
+
+
+def _alias_applies(alias: str, explicit_fields: frozenset[str]) -> bool:
+    """Return whether the operator set ``alias`` and not the setting it stands for."""
+    target = dict(ONNX_VAD_ALIASES)[alias]
+    return alias in explicit_fields and target not in explicit_fields
+
+
+def onnx_vad_alias_warnings(settings: ServerSettings) -> list[str]:
+    """Return one deprecation message per onnx-asr VAD alias the operator set on ``onnx-asr``.
+
+    On other backends the aliases have no effect, and the ignored-setting
+    warning of the ASR Backend Adapter Factory reports them instead.
+    """
+    if settings.backend_asr != "onnx-asr":
+        return []
+    explicit = settings._explicit_fields
+    messages: list[str] = []
+    for alias, target in ONNX_VAD_ALIASES:
+        if alias not in explicit:
+            continue
+        old, new = f"CORO_{alias.upper()}", f"CORO_{target.upper()}"
+        value = getattr(settings, target)
+        if target in explicit:
+            messages.append(
+                f"{old} and {new} are both set; {new}={value!r} wins and {old} is ignored. "
+                f"{old} is deprecated: remove it."
+            )
+        else:
+            messages.append(f"{old} is deprecated: it sets {new}={value!r}. Use {new} instead.")
+    return messages
 
 
 def speech_segmentation_wraps_adapter(settings: ServerSettings) -> bool:

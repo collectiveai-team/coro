@@ -109,6 +109,24 @@ def warn_ignored_asr_settings(settings: ServerSettings) -> list[str]:
     return ignored
 
 
+def warn_deprecated_asr_settings(settings: ServerSettings) -> list[str]:
+    """Warn about each deprecated onnx-asr VAD setting the operator used (ADR 0026).
+
+    Args:
+        settings: Server Startup Selection to inspect.
+
+    Returns:
+        The logged deprecation messages.
+
+    """
+    from coro.settings.speech_segmentation import onnx_vad_alias_warnings
+
+    messages = onnx_vad_alias_warnings(settings)
+    for message in messages:
+        logger.warning("%s", message)
+    return messages
+
+
 # MARK: Provider Builders
 # Each ASR Backend Provider's adapter builder, as (module, function). The module
 # is imported only when its provider is selected, so one provider's heavy
@@ -172,6 +190,7 @@ def build_asr_adapter(
     """
     provider = settings.backend_asr
     warn_ignored_asr_settings(settings)
+    warn_deprecated_asr_settings(settings)
     build = load_builder(provider)
 
     if provider == "onnx-asr":
