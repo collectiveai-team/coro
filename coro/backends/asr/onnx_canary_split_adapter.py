@@ -7,16 +7,20 @@ Adapter Concurrency Policy and the forced-language and auto-LID design.
 from __future__ import annotations
 
 import asyncio
+import threading
 from typing import TYPE_CHECKING, Protocol, cast
 
 import numpy as np
 
+from coro.audio import SAMPLE_RATE
 from coro.backends.asr.concurrency import AdmissionController, build_admission_controller
 from coro.backends.asr.errors import AsrUnsupportedLanguageError
 from coro.backends.asr.onnx_canary_split_language import (
     _partial_prompt_lid,
     resolve_canary_language,
 )
+from coro.backends.asr.subword_tokens import words_from_text
+from coro.core.logger import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -27,6 +31,8 @@ if TYPE_CHECKING:
     import numpy.typing as npt
 
     from coro.core.models import TranscriptToken
+
+logger = get_logger(__name__)
 
 # Admission queue depth used when an adapter is built without explicit settings
 # (direct construction in tests and tooling); the factory always passes one.
@@ -80,6 +86,13 @@ class OnnxCanarySplitASRAdapter:
         self._admission = admission or build_admission_controller(
             max_concurrency=0, max_queue_depth=_DEFAULT_QUEUE_DEPTH
         )
+        self._alignment_fallbacks = 0
+        self._alignment_fallbacks_lock = threading.Lock()
+
+    @property
+    def alignment_fallbacks_total(self) -> int:
+        """Windows whose CTC word alignment failed and got evenly spread word timings."""
+        return self._alignment_fallbacks
 
     @property
     def admission(self) -> AdmissionController:
@@ -181,8 +194,25 @@ class OnnxCanarySplitASRAdapter:
     def _transcribe_window(
         self, audio: npt.NDArray[np.float32], language: str
     ) -> list[TranscriptToken]:
-        """Decode one window and align its text to the same audio."""
+        """Decode one window and align its text to the same audio.
+
+        A failed alignment does not fail the request: the window keeps its
+        decoded words, with timings spread evenly across the window.
+        """
         lengths = np.array([len(audio)], dtype=np.int64)
         result = next(iter(self._asr.recognize_batch(audio[None, :], lengths, language=language)))
         text = (getattr(result, "text", "") or "").strip()
-        return self._word_aligner.align(audio, text) if text else []
+        if not text:
+            return []
+        try:
+            return self._word_aligner.align(audio, text)
+        except ValueError as error:
+            duration = len(audio) / SAMPLE_RATE
+            with self._alignment_fallbacks_lock:
+                self._alignment_fallbacks += 1
+            logger.warning(
+                "CTC word alignment failed for a %.2f s window (%s); spreading word timings.",
+                duration,
+                error,
+            )
+            return words_from_text(text, 0.0, duration)

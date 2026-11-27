@@ -53,11 +53,15 @@ async def test_aligns_canarys_text_using_the_decoded_audio():
     ]
 
 
-async def test_alignment_failure_does_not_fall_back_to_interpolation():
+async def test_alignment_failure_spreads_the_decoded_words_across_the_window():
     adapter = OnnxCanarySplitASRAdapter(_SpanishDecoder(), word_aligner=_FailingAligner())
 
-    with pytest.raises(ValueError, match="No valid word alignment"):
-        await adapter.transcribe_pcm(b"\x00\x40" * 16000, language="es")
+    tokens = await adapter.transcribe_pcm(b"\x00\x40" * 16000, language="es")
+
+    assert [(t.start, t.end, t.text) for t in tokens] == [
+        (0.0, 0.5, " Hola,"),
+        (0.5, 1.0, " mundo."),
+    ]
 
 
 @pytest.fixture(scope="module", params=["canary-nemo", "omnilingual-ctc-int8"])
