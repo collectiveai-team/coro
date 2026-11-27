@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 import numpy as np
 
 from coro.backends.asr.concurrency import AdmissionController, build_admission_controller
-from coro.backends.asr.onnx_session import build_asr_session_options
+from coro.backends.asr.onnx_session import build_asr_session_options, providers_for_device
 from coro.backends.asr.subword_tokens import (
     group_subwords,
     words_from_subword_groups,
@@ -194,23 +194,6 @@ class OnnxAsrASRAdapter:
         return convert_onnx_asr_result(result, span_end=duration)
 
 
-def _providers_for_device(device: str) -> list[str] | None:
-    """Map an ASR device selector to onnxruntime execution providers.
-
-    Args:
-        device: ``"auto"``, ``"cuda"`` or ``"cpu"``.
-
-    Returns:
-        A provider list, or None for ``"auto"`` (let onnxruntime choose its default).
-
-    """
-    if device == "cpu":
-        return ["CPUExecutionProvider"]
-    if device == "cuda":
-        return ["CUDAExecutionProvider", "CPUExecutionProvider"]
-    return None
-
-
 def build_onnx_asr_adapter(
     model_asr: str,
     *,
@@ -245,7 +228,7 @@ def build_onnx_asr_adapter(
     """
     import onnx_asr
 
-    resolved_providers = providers if providers is not None else _providers_for_device(device)
+    resolved_providers = providers if providers is not None else providers_for_device(device)
     session_options = build_asr_session_options()
     logger.info(
         "Loading onnx-asr model '%s' (quantization=%s, providers=%s, vad=%s, tuned sess_options).",

@@ -80,7 +80,7 @@ from coro.backends.asr.onnx_parakeet_prompt_kernel import (
     load_prompt_kernel,
     prompt_conditioned_asr_class,
 )
-from coro.backends.asr.onnx_session import build_asr_session_options
+from coro.backends.asr.onnx_session import build_asr_session_options, providers_for_device
 from coro.core.logger import get_logger
 
 if TYPE_CHECKING:
@@ -212,21 +212,6 @@ class OnnxParakeetPromptASRAdapter:
         return convert_onnx_asr_result(result, span_end=duration)
 
 
-def _providers_for_device(device: str) -> Sequence[str] | None:
-    """Map an ASR device selector to onnxruntime execution providers.
-
-    Duplicated from ``onnx_asr.py`` rather than imported: adapter modules do
-    not import each other's private helpers (this project already extracted
-    ``subword_tokens.py`` for the one piece of logic that needed sharing --
-    see ``nemo.py``'s module docstring).
-    """
-    if device == "cpu":
-        return ["CPUExecutionProvider"]
-    if device == "cuda":
-        return ["CUDAExecutionProvider", "CPUExecutionProvider"]
-    return None
-
-
 def build_onnx_parakeet_prompt_adapter(
     model_asr: str,
     *,
@@ -271,7 +256,7 @@ def build_onnx_parakeet_prompt_adapter(
 
     prompt_weights, prompt_dictionary = load_prompt_kernel(directory)
 
-    resolved_providers = providers if providers is not None else _providers_for_device(device)
+    resolved_providers = providers if providers is not None else providers_for_device(device)
     session_options = build_asr_session_options()
     logger.info(
         "Loading onnx-parakeet-prompt model from '%s' (quantization=%s, providers=%s).",

@@ -180,7 +180,7 @@ from coro.backends.asr.onnx_canary_split_adapter import (
 from coro.backends.asr.onnx_canary_split_artifacts import _resolve_artifacts
 from coro.backends.asr.onnx_canary_split_decoder import _split_canary_asr_class
 from coro.backends.asr.onnx_canary_split_language import resolve_canary_language
-from coro.backends.asr.onnx_session import build_asr_session_options
+from coro.backends.asr.onnx_session import build_asr_session_options, providers_for_device
 from coro.core.logger import get_logger
 from coro.settings.selection import DEFAULT_CANARY_ALIGNMENT_MODEL, CanaryAlignmentModel
 
@@ -197,20 +197,6 @@ __all__ = [
 ]
 
 logger = get_logger(__name__)
-
-
-def _providers_for_device(device: str) -> Sequence[str] | None:
-    """Map an ASR device selector to onnxruntime execution providers.
-
-    Duplicated from ``onnx_asr.py`` rather than imported: adapter modules do
-    not import each other's private helpers (see ``onnx_parakeet_prompt.py``'s
-    module docstring for the same convention).
-    """
-    if device == "cpu":
-        return ["CPUExecutionProvider"]
-    if device == "cuda":
-        return ["CUDAExecutionProvider", "CPUExecutionProvider"]
-    return None
 
 
 def build_onnx_canary_split_adapter(
@@ -293,7 +279,7 @@ def build_onnx_canary_split_adapter(
     if artifacts.config is not None:
         model_files["config"] = artifacts.config
 
-    resolved_providers = providers if providers is not None else _providers_for_device(device)
+    resolved_providers = providers if providers is not None else providers_for_device(device)
     session_options = build_asr_session_options()
     logger.info(
         "Loading onnx-canary-split model from '%s' (quantization=%s, "

@@ -432,7 +432,7 @@ requires-dist = [
     { name = "nvidia-cublas-cu12", marker = "extra == 'cuda'", specifier = ">=12.0.0.0" },
     { name = "nvidia-cudnn-cu13", marker = "extra == 'cuda'", specifier = ">=9.0.0.0" },
     { name = "onnx", marker = "extra == 'recipes'", specifier = ">=1.21.0" },
-    { name = "onnx-asr", extras = ["hub"], specifier = ">=0.11.0" },
+    { name = "onnx-asr", extras = ["hub"], specifier = "==0.11.0" },
     { name = "onnxruntime", marker = "extra == 'cpu'", specifier = ">=1.22,!=1.24.1" },
     { name = "onnxruntime-genai", marker = "extra == 'cpu'", specifier = ">=0.14.0" },
     { name = "onnxruntime-genai-cuda", marker = "extra == 'cuda'", specifier = ">=0.14.0" },

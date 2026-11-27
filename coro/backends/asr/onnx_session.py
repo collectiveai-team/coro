@@ -64,3 +64,20 @@ def build_asr_session_options() -> rt.SessionOptions:
     options.add_session_config_entry("session.intra_op.spin_duration_us", SPIN_DURATION_US)
     options.add_session_config_entry("session.intra_op.spin_backoff_max", SPIN_BACKOFF_MAX)
     return options
+
+
+def providers_for_device(device: str) -> list[str] | None:
+    """Map an ASR device selector to onnxruntime execution providers.
+
+    Args:
+        device: ``"auto"``, ``"cuda"`` or ``"cpu"``.
+
+    Returns:
+        A provider list, or None for ``"auto"`` (let onnxruntime choose its default).
+
+    """
+    if device == "cpu":
+        return ["CPUExecutionProvider"]
+    if device == "cuda":
+        return ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    return None
