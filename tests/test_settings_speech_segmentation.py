@@ -20,14 +20,22 @@ def test_auto_follows_the_model_slug(slug):
     assert settings.asr_speech_segmentation == MODEL_SLUGS[slug]["asr_speech_segmentation"]
 
 
-def test_only_parakeet_defaults_to_enabled():
-    enabled = {s for s, c in MODEL_SLUGS.items() if c["asr_speech_segmentation"] == "enabled"}
+@pytest.mark.parametrize(
+    ("slug", "expected"),
+    [
+        ("canary-1b-v2", "enabled"),
+        ("parakeet-tdt-0.6b-v3", "enabled"),
+        ("whisper-large-v3-turbo", "enabled"),
+        ("whisper-large-v3", "disabled"),
+    ],
+)
+def test_each_slug_resolves_to_its_decided_default(slug, expected):
+    """The per-slug defaults of ADR 0026 (#153, issue 06b)."""
+    assert _settings(model_asr=slug).asr_speech_segmentation == expected
 
-    assert enabled == {"parakeet-tdt-0.6b-v3"}
 
-
-def test_the_default_configuration_resolves_to_disabled():
-    assert _settings().asr_speech_segmentation == "disabled"
+def test_the_default_configuration_resolves_to_enabled():
+    assert _settings().asr_speech_segmentation == "enabled"
 
 
 @pytest.mark.parametrize("backend", ["onnx-asr", "faster-whisper", "onnx-canary-split"])
@@ -136,9 +144,16 @@ def test_on_onnx_asr_the_alias_resolves_like_the_new_setting(alias, new):
     assert _resolved(_settings(**raw, **alias)) == _resolved(_settings(**raw, **new))
 
 
-@pytest.mark.parametrize("slug", ["whisper-large-v3-turbo", "canary-1b-v2"])
-def test_the_alias_does_not_turn_speech_segmentation_on_for_other_backends(slug):
-    settings = _settings(model_asr=slug, asr_onnx_vad="enabled", asr_onnx_vad_threshold=0.3)
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"model_asr": "whisper-large-v3"},
+        {"model_asr": "whisper-large-v3-turbo", "asr_speech_segmentation": "disabled"},
+        {"model_asr": "canary-1b-v2", "asr_speech_segmentation": "disabled"},
+    ],
+)
+def test_the_alias_does_not_turn_speech_segmentation_on_for_other_backends(overrides):
+    settings = _settings(**overrides, asr_onnx_vad="enabled", asr_onnx_vad_threshold=0.3)
 
     assert settings.asr_speech_segmentation == "disabled"
     assert settings.asr_speech_segmentation_threshold == pytest.approx(0.5, abs=1e-9)

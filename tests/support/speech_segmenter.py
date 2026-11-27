@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import sys
+
+import pytest
+
 from coro.audio import BYTES_PER_SAMPLE
+from coro.backends.asr import silero_segmenter
 
 
 class FixedSpeechSegmenter:
@@ -17,3 +22,18 @@ class FixedSpeechSegmenter:
         samples = len(pcm) // BYTES_PER_SAMPLE
         self.calls.append(samples)
         return [(start, min(end, samples)) for start, end in self.spans if start < samples]
+
+
+def serve_whole_input_speech_segmenter(monkeypatch: pytest.MonkeyPatch) -> FixedSpeechSegmenter:
+    """Make the Silero builder return a Speech Segmenter whose one Speech Span is the whole input.
+
+    The ASR Adapter that Speech Segmentation wraps then receives each window
+    unchanged, and no test loads Silero or reaches the network.
+    """
+    segmenter = FixedSpeechSegmenter([(0, sys.maxsize)])
+
+    def build(device: str = "auto", *, threshold: float = 0.5) -> FixedSpeechSegmenter:
+        return segmenter
+
+    monkeypatch.setattr(silero_segmenter, "build_silero_speech_segmenter", build)
+    return segmenter

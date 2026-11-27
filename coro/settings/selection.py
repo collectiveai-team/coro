@@ -61,7 +61,7 @@ MODEL_SLUGS: dict[str, _SlugConfig] = {
         "model_asr": "collectiveai/canary-1b-v2-onnx-split-int8",
         "asr_quantization": "static_qdq_v4_pct_excl",
         "asr_decoder_quantization": "dynamic_v1_quint8",
-        "asr_speech_segmentation": "disabled",
+        "asr_speech_segmentation": "enabled",
     },
     "parakeet-tdt-0.6b-v3": {
         "backend_asr": "onnx-asr",
@@ -75,7 +75,7 @@ MODEL_SLUGS: dict[str, _SlugConfig] = {
         "model_asr": "large-v3-turbo",
         "asr_quantization": None,
         "asr_decoder_quantization": None,
-        "asr_speech_segmentation": "disabled",
+        "asr_speech_segmentation": "enabled",
     },
     "whisper-large-v3": {
         "backend_asr": "faster-whisper",

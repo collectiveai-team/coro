@@ -76,7 +76,7 @@ def test_the_cache_is_disabled_by_default():
 
 # MARK: Server Warmup
 def test_warmup_still_reaches_the_model_with_a_populated_cache(
-    tmp_path, monkeypatch, undetectable_filesystem
+    tmp_path, monkeypatch, undetectable_filesystem, whole_input_speech_segmenter
 ):
     """Readiness must keep meaning "the model loaded and ran", start after start."""
     from unittest.mock import patch
@@ -101,7 +101,7 @@ def test_warmup_still_reaches_the_model_with_a_populated_cache(
     with patch(
         "coro.backends.asr.factory.build_asr_adapter",
         autospec=True,
-        side_effect=lambda _s: _CountingASR(),
+        side_effect=lambda _s, **_options: _CountingASR(),
     ):
         for _ in range(2):
             with TestClient(create_app(settings)) as client:

@@ -373,11 +373,14 @@ def test_when_both_are_set_the_new_setting_wins_and_the_warning_names_both(caplo
 
 
 @pytest.mark.parametrize(
-    ("slug", "provider"),
-    [("whisper-large-v3-turbo", "faster-whisper"), ("canary-1b-v2", "onnx-canary-split")],
+    ("overrides", "provider"),
+    [
+        ({"model_asr": "whisper-large-v3"}, "faster-whisper"),
+        ({"model_asr": "canary-1b-v2", "asr_speech_segmentation": "disabled"}, "onnx-canary-split"),
+    ],
 )
-def test_on_other_backends_the_alias_is_ignored_with_a_warning(slug, provider, caplog):
-    settings = ServerSettings(_env_file=None, model_asr=slug, asr_onnx_vad="enabled")
+def test_on_other_backends_the_alias_is_ignored_with_a_warning(overrides, provider, caplog):
+    settings = ServerSettings(_env_file=None, **overrides, asr_onnx_vad="enabled")
 
     assert _build_logging(settings, caplog).provider == provider
     assert settings.asr_speech_segmentation == "disabled"

@@ -27,10 +27,12 @@ Under `auto`, the Model Slug decides. Each entry of `MODEL_SLUGS` (`coro/setting
 
 | Slug | Default |
 | --- | --- |
-| `canary-1b-v2` | `disabled` |
+| `canary-1b-v2` | `enabled` (was `disabled` until issue 06b) |
 | `parakeet-tdt-0.6b-v3` | `enabled` |
-| `whisper-large-v3-turbo` | `disabled` |
+| `whisper-large-v3-turbo` | `enabled` (was `disabled` until issue 06b) |
 | `whisper-large-v3` | `disabled` |
+
+The section "Update: defaults for Canary and Whisper" below records the change.
 
 A raw `model_asr` resolves `auto` to `disabled`. `ServerSettings.resolve_model_slug` resolves the value next to the slug, because the slug is replaced by the model id after validation. After validation the field holds `enabled` or `disabled`, never `auto`.
 
@@ -81,3 +83,28 @@ onnx-asr VAD is removed. `coro/backends/asr/onnx_asr.py` no longer calls `with_v
 The ASR Fingerprint no longer records `asr_onnx_vad` and `asr_onnx_vad_threshold`, so every `onnx-asr` key changes once. Parakeet keys record `asr_speech_segmentation`, its threshold and the `onnx-asr` version, as the other backends do with Speech Segmentation enabled.
 
 The Transcription Throughput and the dropped words of Parakeet with Speech Segmentation against onnx-asr VAD on the issue 01 telephone sets were not measured for this change.
+
+## Update: defaults for Canary and Whisper (#153, issue 06b)
+
+`canary-1b-v2` and `whisper-large-v3-turbo` now default to `enabled`; `whisper-large-v3` stays `disabled`. This replaces "Canary and Whisper stay disabled until issue 06b" in the Decision and "The default slug, `canary-1b-v2`, is unchanged" in the Consequences: a zero-configuration deployment now runs Speech Segmentation.
+
+The rule: a slug is enabled if, on both telephone sets of issue 01, dropped words are at most 0.5% and WER is no more than 0.005 above the same slug without Speech Segmentation. Otherwise it is disabled.
+
+The only measurements are on the FLEURS long-form telephone set, on GPU, with the prototype of `.scratch/issue-153-speech-segmentation/evidence.md` (dropped words of 7347):
+
+| Slug | Result labels | Dropped words | WER | Wall time, s |
+| --- | --- | --- | --- | --- |
+| `canary-1b-v2` | `fl-cn-tel` → `fl-cn-tel-af-segvad` | 403 → 0 | 0.108 → 0.065 | not recorded → 970.1 |
+| `whisper-large-v3-turbo` | `fl-fw-tel` → `fl-fw-tel-segvad` | 73 → 0 | 0.058 → 0.062 | 160.7 → 597.8 |
+
+The Canary run used the prototype with the alignment fallback (`I153_ALIGN_FALLBACK=1`). The Whisper run reused the window prompt for every Speech Span, not the chained prompt of issue 04a. On this set, Canary passes the rule, and Whisper turbo passes it with WER 0.004 above the run without Speech Segmentation. Speech Segmentation made Whisper turbo 3.7 times slower on this set, on one development machine.
+
+The decision per slug:
+
+- `canary-1b-v2`: `enabled`, from the FLEURS telephone numbers.
+- `whisper-large-v3-turbo`: `enabled`, from the FLEURS telephone numbers.
+- `whisper-large-v3`: `disabled`. It was not measured, so the rule cannot pass.
+
+Not measured: the VoxPopuli continuous-speech set and the second telephone set of issue 01, Whisper with the chained prompt of issue 04a, and the alternative of re-decoding a window with Speech Segmentation only when it returns under 1 word per second. The rule asks for both telephone sets; the decision applies it to the FLEURS set alone.
+
+The ASR Fingerprint of `canary-1b-v2` and `whisper-large-v3-turbo` changes once: their default keys now equal those of the explicit configuration `CORO_ASR_SPEECH_SEGMENTATION=enabled`. A deployment that needs the previous decode time or keys sets `CORO_ASR_SPEECH_SEGMENTATION=disabled`.

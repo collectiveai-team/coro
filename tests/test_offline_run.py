@@ -31,6 +31,10 @@ class _FakeASR:
         self.calls.append((language, prompt))
         return [TranscriptToken(start=0.0, end=0.1, text=" hola.", probability=0.9)]
 
+    async def transcribe_pcm_batch(self, pcms, *, language=None, prompt=None):
+        """Decode each clip as ``transcribe_pcm`` does, like the default onnx-canary-split."""
+        return [await self.transcribe_pcm(pcm, language=language, prompt=prompt) for pcm in pcms]
+
 
 @pytest.fixture
 def audio_file(tmp_path):
@@ -41,7 +45,7 @@ def audio_file(tmp_path):
 
 
 @pytest.fixture
-def fake_asr():
+def fake_asr(whole_input_speech_segmenter):
     """Patch the ASR Backend Adapter Factory so no model is constructed."""
     adapter = _FakeASR()
     with patch("coro.backends.asr.factory.build_asr_adapter", autospec=True, return_value=adapter):
@@ -154,7 +158,9 @@ def test_a_fully_cached_run_is_byte_identical_to_the_cold_one(
     assert (tmp_path / "warm.json").read_text() == (tmp_path / "cold.json").read_text()
 
 
-def test_a_fully_cached_run_never_builds_the_adapter(audio_file, tmp_path, undetectable_filesystem):
+def test_a_fully_cached_run_never_builds_the_adapter(
+    audio_file, tmp_path, undetectable_filesystem, whole_input_speech_segmenter
+):
     """The point of the fast path is skipping the model load, not just inference.
 
     ``--language es`` isolates the window-cache-driven laziness this test
@@ -186,7 +192,7 @@ def test_a_fully_cached_run_never_builds_the_adapter(audio_file, tmp_path, undet
 
 
 def test_an_auto_lid_capable_default_still_loads_once_per_run_for_detection(
-    audio_file, tmp_path, undetectable_filesystem
+    audio_file, tmp_path, undetectable_filesystem, whole_input_speech_segmenter
 ):
     """A known, accepted trade-off of the default ASR Backend Provider having auto-LID.
 
@@ -237,7 +243,9 @@ def _served_response(audio_file) -> object:
     return served.json()
 
 
-def test_its_output_matches_what_the_endpoint_would_return(audio_file, tmp_path, no_network):
+def test_its_output_matches_what_the_endpoint_would_return(
+    audio_file, tmp_path, no_network, whole_input_speech_segmenter
+):
     """Otherwise `coro run` is a fourth response shape nobody documented."""
     served = _served_response(audio_file)
 

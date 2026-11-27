@@ -106,7 +106,7 @@ def test_the_backend_builder_gets_the_same_speech_segmenter(tmp_path, segmenters
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"model_asr": "whisper-large-v3-turbo"},
+        {"model_asr": "whisper-large-v3"},
         {"model_asr": "parakeet-tdt-0.6b-v3", "asr_speech_segmentation": "disabled"},
     ],
 )

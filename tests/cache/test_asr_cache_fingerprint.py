@@ -259,26 +259,17 @@ def _slug_fingerprint(**overrides) -> str:
     return asr_fingerprint(settings, honours_prompt=False)
 
 
-def test_the_canary_default_fingerprint_matches_its_explicit_pre_change_configuration():
-    explicit = _slug_fingerprint(
-        backend_asr="onnx-canary-split",
-        model_asr="collectiveai/canary-1b-v2-onnx-split-int8",
-        asr_quantization="static_qdq_v4_pct_excl",
-        asr_decoder_quantization="dynamic_v1_quint8",
+@pytest.mark.parametrize("overrides", [{}, {"model_asr": "whisper-large-v3-turbo"}])
+def test_an_enabled_slug_default_matches_its_explicit_speech_segmentation(overrides):
+    """The canary-1b-v2 and whisper-large-v3-turbo keys change once (#153, issue 06b)."""
+    assert _slug_fingerprint(**overrides) == _slug_fingerprint(
+        **overrides, asr_speech_segmentation="enabled"
     )
-    assert _slug_fingerprint() == explicit
 
 
-@pytest.mark.parametrize(
-    ("slug", "backend", "model"),
-    [
-        ("whisper-large-v3-turbo", "faster-whisper", "large-v3-turbo"),
-        ("whisper-large-v3", "faster-whisper", "large-v3"),
-    ],
-)
-def test_a_disabled_slug_keeps_the_fingerprint_of_its_raw_configuration(slug, backend, model):
-    assert _slug_fingerprint(model_asr=slug) == _slug_fingerprint(
-        backend_asr=backend, model_asr=model
+def test_a_disabled_slug_keeps_the_fingerprint_of_its_raw_configuration():
+    assert _slug_fingerprint(model_asr="whisper-large-v3") == _slug_fingerprint(
+        backend_asr="faster-whisper", model_asr="large-v3"
     )
 
 
@@ -354,8 +345,8 @@ def test_the_speech_segmentation_threshold_separates_window_caches():
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"model_asr": "whisper-large-v3-turbo"},
-        {"model_asr": "canary-1b-v2"},
+        {"model_asr": "whisper-large-v3"},
+        {"model_asr": "canary-1b-v2", "asr_speech_segmentation": "disabled"},
         {"model_asr": "parakeet-tdt-0.6b-v3", "asr_speech_segmentation": "disabled"},
         {"backend_asr": "onnx-asr", "model_asr": "m"},
     ],
@@ -376,4 +367,4 @@ def test_no_speech_segmentation_key_without_the_speech_segmentation_adapter(over
 def test_enabling_the_speech_segmentation_adapter_changes_the_fingerprint():
     assert _slug_fingerprint(
         model_asr="canary-1b-v2", asr_speech_segmentation="enabled"
-    ) != _slug_fingerprint(model_asr="canary-1b-v2")
+    ) != _slug_fingerprint(model_asr="canary-1b-v2", asr_speech_segmentation="disabled")
