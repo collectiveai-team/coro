@@ -119,6 +119,17 @@ def test_only_canary_fingerprints_include_the_ctc_model_and_its_runtime():
     assert "canary-ctc " not in runtime_identity("onnx-asr")
 
 
+def test_canary_fingerprints_on_every_device_include_the_word_loop_recovery_rule(monkeypatch):
+    import coro.cache.fingerprint as fingerprint
+
+    settings = {"backend_asr": "onnx-canary-split", "asr_device": "cpu"}
+    before = _fingerprint(**settings)
+    monkeypatch.setattr(fingerprint, "CANARY_WORD_LOOP_RECOVERY_REVISION", "next")
+
+    assert _fingerprint(**settings) != before
+    assert "word-loop-recovery " not in runtime_identity("onnx-asr")
+
+
 @pytest.mark.parametrize(
     ("backend", "changes_key"), [("onnx-canary-split", True), ("onnx-asr", False)]
 )

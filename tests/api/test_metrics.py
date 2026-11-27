@@ -237,3 +237,29 @@ async def test_adapters_without_ctc_alignment_publish_no_fallback_counter():
     response = await _scrape(RuntimeState(asr_adapter=RecordingASR(), warmup_ready=True))
 
     assert "coro_asr_alignment_fallbacks_total" not in _samples(response.text)
+    assert "coro_asr_word_loop_recoveries_total" not in _samples(response.text)
+
+
+class LoopRecoveringASR(RecordingASR):
+    """An in-memory ASR Adapter that counts each window as a word loop recovery."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.word_loop_recoveries_total = 0
+
+    async def transcribe_pcm(self, pcm, *, language=None, prompt=None):
+        """Answer as RecordingASR and count one word loop recovery."""
+        self.word_loop_recoveries_total += 1
+        return await super().transcribe_pcm(pcm, language=language, prompt=prompt)
+
+
+@pytest.mark.asyncio
+async def test_word_loop_recoveries_are_counted_beneath_speech_segmentation():
+    segmented = SpeechSegmentationASRAdapter(
+        LoopRecoveringASR(), speech_segmenter=FixedSpeechSegmenter([(0, 400), (800, 1200)])
+    )
+    await segmented.transcribe_pcm(PCM)
+
+    response = await _scrape(RuntimeState(asr_adapter=segmented))
+
+    assert _samples(response.text)["coro_asr_word_loop_recoveries_total"] == 2

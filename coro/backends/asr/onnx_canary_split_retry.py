@@ -21,13 +21,13 @@ windows never swap a decoder on a shared object. Evidence: issue 153 / 09.
 from __future__ import annotations
 
 import copy
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
 import numpy as np
 
 from coro.audio import SAMPLE_RATE
+from coro.backends.asr.canary_word_loops import repeated_phrase
 from coro.backends.asr.onnx_canary_split_artifacts import _resolve_artifacts
 from coro.settings.selection import FP32_QUANTIZATION_SENTINEL
 
@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
     import onnxruntime as rt
 
+    from coro.backends.asr.canary_word_loops import Reading
     from coro.backends.asr.onnx_canary_split_adapter import SplitCanaryAsr
     from coro.core.models import TranscriptToken
     from coro.core.protocols import SpeechSegmenter
@@ -44,17 +45,11 @@ if TYPE_CHECKING:
 CANARY_DECODER_RETRY_REVISION: Final = "1"
 """Version of the retry rule; part of the ASR Fingerprint."""
 
-MIN_LOOP_REPEATS: Final = 6
-MAX_LOOP_PHRASE_WORDS: Final = 4
 GAP_RETRY_SECONDS: Final = 5.0
 WORD_MARGIN_SECONDS: Final = 0.3
 
 RetryReason = Literal["alignment", "loop", "uncovered_speech"]
 RetryCountTable = dict[RetryReason, int]
-Reading = tuple[str, "list[TranscriptToken] | None"]
-"""A decoded text and its aligned words, None when CTC alignment rejected it."""
-
-_WORD_CHARS = re.compile(r"\W+")
 
 
 @dataclass(frozen=True)
@@ -63,24 +58,6 @@ class DecoderRetry:
 
     asr: SplitCanaryAsr
     speech_segmenter: SpeechSegmenter
-
-
-def repeated_phrase(text: str) -> str | None:
-    """Return a 1-4 word phrase that repeats ``MIN_LOOP_REPEATS`` times in a row, if any.
-
-    Words are compared lowercased and without punctuation, so ``"92. 92. 92."``
-    counts as a loop of ``92``.
-    """
-    words = [w for w in (_WORD_CHARS.sub("", word.lower()) for word in text.split()) if w]
-    for size in range(1, MAX_LOOP_PHRASE_WORDS + 1):
-        for start in range(len(words) - size * MIN_LOOP_REPEATS + 1):
-            phrase = words[start : start + size]
-            if all(
-                words[start + k * size : start + (k + 1) * size] == phrase
-                for k in range(1, MIN_LOOP_REPEATS)
-            ):
-                return " ".join(phrase)
-    return None
 
 
 def uncovered_speech_seconds(

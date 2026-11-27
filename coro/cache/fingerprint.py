@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, assert_never
 
 from coro.backends.asr.canary_ctc_alignment import CANARY_CTC_REVISION, CTC_INPUT_PADDING
+from coro.backends.asr.canary_word_loops import CANARY_WORD_LOOP_RECOVERY_REVISION
 from coro.backends.asr.omnilingual_ctc_alignment import OMNILINGUAL_CTC_REVISION
 from coro.backends.asr.onnx_canary_split_retry import CANARY_DECODER_RETRY_REVISION
 from coro.cache.language_key import normalise_language
@@ -115,6 +116,7 @@ def runtime_identity(
     parts = [f"{name} {_module_version(name) or 'absent'}" for name in names]
     if provider == "onnx-canary-split":
         parts.extend(_alignment_identity(alignment_model))
+        parts.append(f"word-loop-recovery r{CANARY_WORD_LOOP_RECOVERY_REVISION}")
     return ", ".join(parts) if parts else f"{provider} unknown"
 
 

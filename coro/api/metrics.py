@@ -64,18 +64,20 @@ class MetricsSnapshot:
     build_labels: dict[str, str]
     admission: AdmissionStats | None
     alignment_fallbacks: int | None = None
+    word_loop_recoveries: int | None = None
 
 
 def snapshot_runtime(runtime: RuntimeState) -> MetricsSnapshot:
     """Read the coro metric values from the runtime.
 
-    The admission controller and the alignment fallback count are read beneath
-    the ASR window cache, so the ASR metrics count model calls; a cache hit
-    never takes a permit.
+    The admission controller and the alignment counts are read beneath the ASR
+    window cache, so the ASR metrics count model calls; a cache hit never takes
+    a permit.
     """
     adapter = None if runtime.asr_adapter is None else unwrap_asr_adapter(runtime.asr_adapter)
     admission = getattr(adapter, "admission", None)
     alignment_fallbacks = getattr(adapter, "alignment_fallbacks_total", None)
+    word_loop_recoveries = getattr(adapter, "word_loop_recoveries_total", None)
     return MetricsSnapshot(
         ready=runtime.ready and runtime.warmup_ready,
         build_labels={
@@ -87,6 +89,7 @@ def snapshot_runtime(runtime: RuntimeState) -> MetricsSnapshot:
         },
         admission=admission,
         alignment_fallbacks=alignment_fallbacks,
+        word_loop_recoveries=word_loop_recoveries,
     )
 
 
@@ -95,8 +98,8 @@ def snapshot_metrics(snapshot: MetricsSnapshot) -> list[Metric]:
     """Return the metric families of one snapshot.
 
     ASR admission metrics are omitted while no ASR Adapter with an admission
-    controller is loaded, and the alignment fallback counter while the ASR
-    Adapter does not align words with CTC.
+    controller is loaded, and the alignment fallback and word loop recovery
+    counters while the ASR Adapter does not count them.
     """
     metrics: list[Metric] = [
         InfoMetricFamily(
@@ -116,6 +119,14 @@ def snapshot_metrics(snapshot: MetricsSnapshot) -> list[Metric]:
                 "coro_asr_alignment_fallbacks",
                 "ASR windows whose CTC word alignment failed and got evenly spread word timings.",
                 value=snapshot.alignment_fallbacks,
+            )
+        )
+    if snapshot.word_loop_recoveries is not None:
+        metrics.append(
+            CounterMetricFamily(
+                "coro_asr_word_loop_recoveries",
+                "ASR windows whose word loop exceeded the CTC frame budget and was cut.",
+                value=snapshot.word_loop_recoveries,
             )
         )
     stats = snapshot.admission
