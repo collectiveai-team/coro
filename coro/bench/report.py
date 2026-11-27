@@ -175,6 +175,8 @@ def _normalized_row(item: PerItemJson) -> QualityRow | None:
         dicpwer=_wer_val(item.get("normalized_dicpwer")),
         der=None,
         wder=_wer_val(item.get("normalized_wder")),
+        dropped_words=_count_val(item.get("dropped_words")),
+        dropped_runs=_count_val(item.get("dropped_runs")),
     )
 
 
@@ -205,6 +207,8 @@ def _normalized_combined_row(
         dicpwer=_nested_wer(normalized_data, "dicpwer"),
         der=None,
         wder=_nested_field(normalized_data, "wder", "wder"),
+        dropped_words=_count_val(normalized_data.get("dropped_words")),
+        dropped_runs=_count_val(normalized_data.get("dropped_runs")),
     )
 
 
@@ -221,6 +225,10 @@ def _wer_val(v: object) -> float | None:
         return float(v)
     except ValueError:
         return None
+
+
+def _count_val(v: object) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
 
 
 def _nested_wer(data: Mapping[str, object], key: str) -> float | None:

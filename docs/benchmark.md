@@ -80,6 +80,13 @@ own data before trusting absolute numbers.
   The summary surface reports a *lower total* `wder` and a *higher* error rate on the
   labels it actually claims. **Use `coro-bench quality --deepgram` to measure per-word
   attribution**; the default flag measures the segment summary. See ADR 0014.
+- Dropped words: reference words in runs of 8 or more consecutive deletions,
+  from a `kaldialign` alignment of the whole Reference STM text against the whole
+  Hypothesis STM text on the Normalized Metric Lane (ADR 0011). A run marks a
+  stretch of speech the model skipped. `dropped_words` and `dropped_runs` are
+  summed over Workload Items and shown next to cpWER in the Normalized Metric Lane
+  table. Divide `dropped_words` by the reference word count (cpWER `length`) for a
+  rate. Code: `coro/bench/dropped_words.py`.
 - **RTFx** — audio seconds ÷ processing wall seconds. **Higher is faster**
   (10× = 10 s of audio per 1 s of compute).
 - **Peak VRAM / host RAM** — peak resident during inference (per server process).
@@ -366,6 +373,35 @@ afterwards. Always run `--spanish-fetch-plan` first — it reads footers only.
 > STM** (`*.hyp.stm`), is rejected by `coro-bench` (exit code 4). Earlier Spanish
 > figures were scored against the system's own output and are void; delete any
 > such local tree.
+
+### Long-form Spanish workload
+
+Four presets of 6 Workload Items of about 600 s each, built with seed 153:
+
+| Preset | Source | Layout |
+|---|---|---|
+| `read-wideband` | FLEURS `es_419` test (CC-BY-4.0) | one reading per FLEURS id, in dataset order, seeded gaps of 0.3 to 1.0 s |
+| `continuous-wideband` | VoxPopuli `es` test (CC0-1.0) | consecutive test segments of one session at their original offsets |
+| `read-telephone`, `continuous-telephone` | the wideband item | 8 kHz mu-law round trip, back to 16 kHz, same length and Reference STM times |
+
+```bash
+coro-bench quality --long-form-preset read-telephone --server-url http://127.0.0.1:8123 --out-dir run
+```
+
+The Hugging Face VoxPopuli rows carry neither the session id nor the offsets.
+They come from the upstream metadata
+`https://dl.fbaipublicfiles.com/voxpopuli/annotations/asr/asr_es.tsv.gz` (about
+12 MB, no audio), whose `session_id`, `id_`, `start_time` and `end_time` columns
+give the session and the offsets of every segment. A run of consecutive test
+segments ends at a segment of another split or of no transcript, or at a pause
+over 10 s. The longest such run in the test split lasts 298 s, so no session
+gives 600 s on its own: each `continuous-*` item joins the longest runs with
+seeded gaps of 0.3 to 1.0 s, and pauses inside a run come from the speakers.
+
+Each preset directory holds `(<item>.wav, <item>.ref.stm)` pairs, `long-form.json`
+(source id, offset and text of every clip) and `LICENCES.md`. The telephone
+preset builds the wideband preset of its set first. Item ids start with the
+preset key, so published-WER calibration ignores them.
 
 ### Published-WER calibration
 

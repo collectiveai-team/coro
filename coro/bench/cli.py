@@ -12,6 +12,7 @@ from coro.bench.ami import (
 )
 from coro.bench.cli_args import _SAMPLING_SUBCOMMANDS, BenchArgs, parse_args
 from coro.bench.cli_spanish import (
+    prepare_long_form_workload,
     prepare_spanish_workload,
     print_spanish_fetch_plan,
     run_calibration,
@@ -265,6 +266,7 @@ def main(argv: list[str] | None = None) -> None:
     # implicit AMI default inside resolve_meetings — so it has to happen first.
     if args.spanish_preset is not None:
         prepare_spanish_workload(args)
+    prepare_long_form_workload(args)
 
     try:
         meetings = resolve_meetings(args)

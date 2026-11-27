@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from coro.bench.dropped_words import combine_dropped_words, dropped_words_for_stm
 from coro.bench.models.quality import (
     CombinedMetrics,
     DerStats,
@@ -113,11 +114,14 @@ def _score_normalized_lane(
         # Scored inside the temporary directory: compute_wder re-reads both STM
         # files from disk, so the normalized copies must still exist.
         wder = compute_wder(normalized_ref, normalized_hyp, cpwer_per_session)
+        dropped = dropped_words_for_stm(ref_stm_path, hyp_stm_path)
         return NormalizedMetrics(
             cpwer=wer_stats(raw["normalized_cpwer"]),
             orcwer=wer_stats(raw["normalized_orcwer"]),
             dicpwer=wer_stats(raw["normalized_dicpwer"]),
             wder=wder,
+            dropped_words=dropped.dropped_words,
+            dropped_runs=dropped.dropped_runs,
         )
 
 
@@ -257,6 +261,9 @@ def _collect_wder(succeeded: list[ScoreResult], *, normalized: bool) -> WderStat
 
 def _combined_metrics(meeteval: Meeteval, succeeded: list[ScoreResult]) -> CombinedMetrics:
     """Build the workload-level combined metric block from succeeded items."""
+    dropped = combine_dropped_words(
+        [r.metrics.normalized for r in succeeded if r.metrics is not None]
+    )
     return CombinedMetrics(
         cpwer=_combine_raw_key(meeteval, succeeded, "cpwer"),
         orcwer=_combine_raw_key(meeteval, succeeded, "orcwer"),
@@ -267,6 +274,8 @@ def _combined_metrics(meeteval: Meeteval, succeeded: list[ScoreResult]) -> Combi
             orcwer=_combine_raw_key(meeteval, succeeded, "normalized_orcwer"),
             dicpwer=_combine_raw_key(meeteval, succeeded, "normalized_dicpwer"),
             wder=_collect_wder(succeeded, normalized=True),
+            dropped_words=dropped.dropped_words if dropped is not None else None,
+            dropped_runs=dropped.dropped_runs if dropped is not None else None,
         ),
         der=_combine_raw_der(meeteval, succeeded),
     )
@@ -286,6 +295,8 @@ def _fill_normalized(entry: PerItemEntry, normalized: NormalizedMetrics | None) 
     entry.normalized_dicpwer = _rate(normalized.dicpwer)
     if normalized.wder is not None:
         entry.normalized_wder = normalized.wder.wder
+    entry.dropped_words = normalized.dropped_words
+    entry.dropped_runs = normalized.dropped_runs
 
 
 def _per_item_entry(result: ScoreResult) -> PerItemEntry:

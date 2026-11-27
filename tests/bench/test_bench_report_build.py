@@ -151,6 +151,8 @@ _LANES_QUALITY_SUMMARY = {
             "cpwer": {"wer": 0.21},
             "orcwer": {"wer": 0.16},
             "dicpwer": {"wer": 0.11},
+            "dropped_words": 12,
+            "dropped_runs": 1,
         },
     },
     "per_item": [
@@ -164,6 +166,8 @@ _LANES_QUALITY_SUMMARY = {
             "normalized_cpwer": 0.21,
             "normalized_orcwer": 0.16,
             "normalized_dicpwer": 0.11,
+            "dropped_words": 12,
+            "dropped_runs": 1,
         },
     ],
 }
@@ -180,7 +184,8 @@ def test_build_report_reads_normalized_quality_summaries(tmp_path):
     assert report.normalized_quality_rows[0].cpwer == pytest.approx(0.21, abs=1e-9)
     assert "## Quality Results — Raw Metric Lane" in md
     assert "## Quality Results — Normalized Metric Lane" in md
-    assert "| IB4001 | 10.0 | 0.2100 | 0.1600 | 0.1100 |" in md
+    assert "| IB4001 | 10.0 | 0.2100 | 12 | 1 | 0.1600 | 0.1100 |" in md
+    assert "| **COMBINED** | 10.0 | 0.2100 | 12 | 1 | 0.1600 | 0.1100 |" in md
 
 
 def test_rendered_report_labels_each_metric_lane(tmp_path):

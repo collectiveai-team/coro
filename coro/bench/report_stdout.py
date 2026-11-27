@@ -9,6 +9,7 @@ from coro.bench.report_markdown import (
     RAW_LANE_CAPTION,
     RAW_LANE_LABEL,
     _fmt,
+    _fmt_count,
     _fmt_kb_as_mb,
     _fmt_mib,
     _fmt_pct,
@@ -128,13 +129,24 @@ def _rich_normalized_quality_table(console: object, report: BenchReport) -> None
         caption=NORMALIZED_LANE_CAPTION,
         show_lines=True,
     )
-    for col in ("session", "duration", "cpWER", "ORC-WER", "DI-cpWER", "WDER"):
+    for col in (
+        "session",
+        "duration",
+        "cpWER",
+        "dropped words",
+        "dropped runs",
+        "ORC-WER",
+        "DI-cpWER",
+        "WDER",
+    ):
         qt.add_column(col)
     for row in report.normalized_quality_rows:
         qt.add_row(
             row.session_id,
             f"{row.duration:.1f}",
             _fmt(row.cpwer),
+            _fmt_count(row.dropped_words),
+            _fmt_count(row.dropped_runs),
             _fmt(row.orcwer),
             _fmt(row.dicpwer),
             _fmt(row.wder),
@@ -145,6 +157,8 @@ def _rich_normalized_quality_table(console: object, report: BenchReport) -> None
             f"[bold]{c.session_id}[/bold]",
             f"{c.duration:.1f}",
             _fmt(c.cpwer),
+            _fmt_count(c.dropped_words),
+            _fmt_count(c.dropped_runs),
             _fmt(c.orcwer),
             _fmt(c.dicpwer),
             _fmt(c.wder),
