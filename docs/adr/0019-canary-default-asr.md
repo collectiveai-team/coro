@@ -56,3 +56,9 @@ Making an auto-LID-capable backend the default means `coro run`/a fresh `LazyASR
 ## Superseded
 
 `.scratch/canary-decode-loop-rtf/PRD.md`'s non-goal "not a change to the default (`onnx-asr` stays the default)" is superseded by this ADR — see the pointer added to that PRD. Its RTF/quality measurements for the split-decode graph and encoder INT8 in isolation still stand; only that older non-goal does not.
+
+## Update: Canary graphs on CUDA (#153, issues 09 and 13)
+
+On CUDA the dynamic INT8 `decoder_step` runs its `MatMulInteger` and `DynamicQuantizeLinear` nodes on the CPU execution provider. Since issue 09, `canary-1b-v2` decodes with the fp32 `decoder_step` on CUDA and retries a window with the INT8 step on CPU (`CORO_ASR_CUDA_DECODER_STEP`). The CPU path keeps INT8/INT8.
+
+The encoder stays the static QDQ INT8 graph on CUDA. On one 30 s FLEURS telephone window on one 8 GB laptop GPU, the fp32 encoder took the ONNX encoder stage from 0.194 s to 0.153 s: 0.041 s, under 1% of the aligned window after issue 09. Its weights take 3.28 GB (`istupakov/canary-1b-v2-onnx`, `encoder-model.onnx.data`) against 1.01 GB for `encoder-model.static_qdq_v4_pct_excl.onnx.data`, so the fp32 encoder adds about 2.3 GB of VRAM per process for that saving. ONNX Runtime 1.31 runs the QDQ graph's `MatMul` and `Conv` nodes in float on CUDA after inserting `QuantizeLinear`/`DequantizeLinear` (1,224 and 1,697 nodes), and no execution provider in Coro's dependencies runs that graph's integer compute on CUDA. The source of these figures is `.scratch/canary-speed-alignment/08-canary-speed-and-alignment-failures.md` in the issue 153 plan.
