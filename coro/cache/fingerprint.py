@@ -37,6 +37,7 @@ from coro.backends.asr.omnilingual_ctc_alignment import OMNILINGUAL_CTC_REVISION
 from coro.backends.asr.onnx_canary_split_retry import CANARY_DECODER_RETRY_REVISION
 from coro.cache.language_key import normalise_language
 from coro.settings.host import host_environment
+from coro.settings.speech_segmentation import speech_segmentation_wraps_adapter
 from coro.settings.selection import (
     DEFAULT_CANARY_ALIGNMENT_MODEL,
     DEFAULT_OVERLAP_SECONDS,
@@ -59,9 +60,10 @@ costs one recomputation rather than a wrong answer.
 # leakage-warning table: the concurrency knobs there are honoured but cannot
 # change a prediction (determinism under concurrency was measured), so including
 # them would cost hit rate for no correctness gain.
-# Speech Segmentation has no entry of its own: on onnx-asr, the only backend it
-# applies to (ADR 0026), the settings resolve it into asr_onnx_vad and its
-# threshold, so a disabled configuration keeps the key it had before it existed.
+# Speech Segmentation has no entry here: where onnx-asr VAD carries it, the
+# settings resolve it into asr_onnx_vad and its threshold; where the Speech
+# Segmentation ASR Adapter carries it, _speech_segmentation_identity records it.
+# A disabled configuration keeps the key it had before Speech Segmentation existed.
 PREDICTION_AFFECTING_SETTINGS: tuple[tuple[str, frozenset[str]], ...] = (
     ("asr_compute_type", frozenset({"faster-whisper"})),
     ("asr_quantization", frozenset({"onnx-asr", "onnx-parakeet-prompt", "onnx-canary-split"})),
@@ -264,6 +266,7 @@ def fingerprint_components(
                 if provider in honouring_providers
             ),
             *_cuda_decoder_step_identity(settings, device),
+            *_speech_segmentation_identity(settings),
         ),
     )
 
@@ -278,6 +281,19 @@ def _cuda_decoder_step_identity(
     if step == "fp32-with-quantized-retry":
         step = f"{step} r{CANARY_DECODER_RETRY_REVISION} onnx-asr {_module_version('onnx-asr')}"
     return (("asr_cuda_decoder_step", step),)
+
+
+def _speech_segmentation_identity(
+    settings: ServerSettings,
+) -> tuple[tuple[str, str | float], ...]:
+    """Identify the Speech Segmentation ASR Adapter; empty when it does not wrap the backend."""
+    if not speech_segmentation_wraps_adapter(settings):
+        return ()
+    return (
+        ("asr_speech_segmentation", "enabled"),
+        ("asr_speech_segmentation_threshold", settings.asr_speech_segmentation_threshold),
+        ("asr_speech_segmenter", f"silero onnx-asr {_module_version('onnx-asr')}"),
+    )
 
 
 def asr_fingerprint(

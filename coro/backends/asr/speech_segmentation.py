@@ -1,0 +1,164 @@
+"""Speech Segmentation: an ASR Adapter wrapper that decodes only the Speech Spans of a window.
+
+The Speech Segmenter runs in a worker thread before the wrapped adapter is
+called, so it holds no admission permit. Each Speech Span goes through the
+wrapped adapter's ``transcribe_pcm`` and takes its own permit there, so a window
+with N Speech Spans takes N admissions and rejection works as for whole windows.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+import time
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+from coro.audio import BYTES_PER_SAMPLE, SAMPLE_RATE
+from coro.core.logger import get_logger
+from coro.core.prompt import bounded_prompt
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from coro.backends.asr.concurrency import AdmissionController
+    from coro.core.models import TranscriptToken
+    from coro.core.protocols import ASRAdapter, SpeechSegmenter
+    from coro.settings import ServerSettings
+
+logger = get_logger(__name__)
+
+
+def shift_tokens(tokens: Sequence[TranscriptToken], seconds: float) -> list[TranscriptToken]:
+    """Return ``tokens`` moved ``seconds`` later, keeping their text and probabilities."""
+    return [
+        replace(token, start=token.start + seconds, end=token.end + seconds) for token in tokens
+    ]
+
+
+def span_prompt(window_prompt: str | None, earlier: Sequence[TranscriptToken]) -> str | None:
+    """Return the prompt of a Speech Span: the window prompt, then the text of earlier spans."""
+    if not earlier:
+        return window_prompt
+    return bounded_prompt(earlier, prefix=window_prompt or "")
+
+
+class LazySpeechSegmenter:
+    """A Speech Segmenter that builds the real one on its first call.
+
+    Used when the ASR Adapter stack is built lazily, so a window served from the
+    ASR Window Cache never loads the Speech Segmenter.
+    """
+
+    def __init__(self, build: Callable[[], SpeechSegmenter]) -> None:
+        """Defer construction to ``build``."""
+        self._build = build
+        self._segmenter: SpeechSegmenter | None = None
+        self._lock = threading.Lock()
+
+    @property
+    def loaded(self) -> bool:
+        """Whether the real Speech Segmenter has been built."""
+        return self._segmenter is not None
+
+    def speech_spans(self, pcm: bytes) -> list[tuple[int, int]]:
+        """Build the Speech Segmenter if needed, then return its Speech Spans of ``pcm``."""
+        with self._lock:
+            if self._segmenter is None:
+                self._segmenter = self._build()
+            segmenter = self._segmenter
+        return segmenter.speech_spans(pcm)
+
+
+def build_speech_segmenter(settings: ServerSettings, *, lazy: bool) -> SpeechSegmenter | None:
+    """Return the Speech Segmenter of Speech Segmentation, or ``None`` when it is off.
+
+    Silero runs on CPU whatever ``asr_device`` is: on CUDA, Silero next to a
+    concurrent ASR model failed cuBLAS allocations (#153, issues 08 and 09).
+    With ``lazy``, Silero loads on the first window that reaches the model.
+    """
+    from coro.backends.asr.silero_segmenter import build_silero_speech_segmenter
+    from coro.settings.speech_segmentation import speech_segmentation_wraps_adapter
+
+    if not speech_segmentation_wraps_adapter(settings):
+        return None
+    threshold = settings.asr_speech_segmentation_threshold
+    if lazy:
+        return LazySpeechSegmenter(
+            lambda: build_silero_speech_segmenter(device="cpu", threshold=threshold)
+        )
+    return build_silero_speech_segmenter(device="cpu", threshold=threshold)
+
+
+class SpeechSegmentationASRAdapter:
+    """ASR Adapter that decodes each Speech Span of a window with the wrapped adapter."""
+
+    def __init__(self, inner: ASRAdapter, *, speech_segmenter: SpeechSegmenter) -> None:
+        """Wrap ``inner``.
+
+        Args:
+            inner: The ASR Adapter that decodes each Speech Span.
+            speech_segmenter: Finds the Speech Spans of each window.
+
+        """
+        self._inner = inner
+        self._speech_segmenter = speech_segmenter
+        self.honours_prompt: bool = bool(getattr(inner, "honours_prompt", True))
+
+    @property
+    def inner(self) -> ASRAdapter:
+        """The wrapped ASR Adapter."""
+        return self._inner
+
+    @property
+    def speech_segmenter(self) -> SpeechSegmenter:
+        """The Speech Segmenter that splits each window."""
+        return self._speech_segmenter
+
+    @property
+    def admission(self) -> AdmissionController | None:
+        """The wrapped adapter's admission controller, if it has one."""
+        return getattr(self._inner, "admission", None)
+
+    @property
+    def fallback_language(self) -> str | None:
+        """The wrapped adapter's fallback language, if it has one."""
+        return getattr(self._inner, "fallback_language", None)
+
+    def resolve_language(self, language: str | None) -> str | None:
+        """Resolve ``language`` with the wrapped adapter, or return it unchanged."""
+        resolve = getattr(self._inner, "resolve_language", None)
+        return language if resolve is None else resolve(language)
+
+    async def detect_language(self, pcm: bytes) -> str | None:
+        """Forward to the wrapped adapter's language detection, when it has one."""
+        detect = getattr(self._inner, "detect_language", None)
+        return None if detect is None else await detect(pcm)
+
+    async def transcribe_pcm(
+        self,
+        pcm: bytes,
+        *,
+        language: str | None = None,
+        prompt: str | None = None,
+    ) -> list[TranscriptToken]:
+        """Transcribe each Speech Span of one window and return window-relative tokens.
+
+        The language is resolved once for the window. A window without Speech
+        Spans returns no tokens and makes no decode call.
+        """
+        language = self.resolve_language(language)
+        started = time.perf_counter()
+        spans = await asyncio.to_thread(self._speech_segmenter.speech_spans, pcm)
+        logger.info(
+            "speech_segmentation spans=%d elapsed=%.3fs", len(spans), time.perf_counter() - started
+        )
+        tokens: list[TranscriptToken] = []
+        for start, end in spans:
+            decoded = await self._inner.transcribe_pcm(
+                pcm[start * BYTES_PER_SAMPLE : end * BYTES_PER_SAMPLE],
+                language=language,
+                prompt=span_prompt(prompt, tokens),
+            )
+            tokens.extend(shift_tokens(decoded, start / SAMPLE_RATE))
+        return tokens

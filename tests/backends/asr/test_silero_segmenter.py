@@ -25,9 +25,11 @@ class RecordingVad:
     def __init__(self, spans: list[tuple[int, int]]) -> None:
         self.spans = spans
         self.waveforms: list[np.ndarray] = []
+        self.options: list[dict] = []
 
     def segment_batch(self, waveforms, waveforms_len, sample_rate, **kwargs):
         self.waveforms.append(waveforms)
+        self.options.append(kwargs)
         yield iter(self.spans)
 
 
@@ -65,6 +67,15 @@ def test_feeds_silero_one_normalised_float_waveform():
     assert waveforms.shape == (1, 800)
     assert waveforms.dtype == np.float32
     np.testing.assert_array_equal(waveforms[0, :2], [0.5, -1.0])
+
+
+@pytest.mark.parametrize(("options", "expected"), [({}, 0.5), ({"threshold": 0.3}, 0.3)])
+def test_passes_the_threshold_to_silero(options, expected):
+    vad = RecordingVad([])
+
+    SileroSpeechSegmenter(vad, **options).speech_spans(_pcm(np.zeros(16_000)))
+
+    assert vad.options == [{"threshold": expected}]
 
 
 class FakeOnnxAsr:

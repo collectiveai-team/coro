@@ -340,6 +340,18 @@ _Avoid_: API utility, core helper, ASR adapter
 A model integration that produces transcript tokens from audio while hiding backend-specific model APIs.
 _Avoid_: Transcription engine wrapper, route model
 
+**Speech Segmentation**:
+An ASR Adapter wrapper that splits each ASR Windowing window into Speech Spans, sends each Speech Span to the wrapped ASR Adapter, and shifts the returned tokens by the Speech Span's start.
+_Avoid_: Segmentation (alone), VAD
+
+**Speech Segmenter**:
+The port that finds Speech Spans in 16 kHz PCM.
+_Avoid_: VAD model
+
+**Speech Span**:
+A `[start, end)` range of samples, within one window, that the Speech Segmenter classifies as speech.
+_Avoid_: VAD segment, chunk
+
 **Adapter Concurrency Policy**:
 The adapter-owned rule for serializing or allowing concurrent model calls based on backend safety.
 _Avoid_: Global pipeline lock, assumed backend safety

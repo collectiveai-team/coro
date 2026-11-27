@@ -30,21 +30,40 @@ logger = get_logger(__name__)
 
 
 def unwrap_asr_adapter(adapter: ASRAdapter) -> ASRAdapter:
-    """Return the adapter beneath any ASR window cache decorator.
+    """Return the adapter beneath every wrapper that exposes ``inner``.
 
-    Server Warmup uses this: warmup exists to prove the model loads and runs, so
-    serving it from cache would let readiness report success on every start after
-    the first without anything being loaded.
+    ``/metrics`` and the live socket's language check use this to reach the
+    backend adapter beneath the ASR window cache and Speech Segmentation.
+
+    Args:
+        adapter: An ASR Adapter, possibly wrapped.
+
+    Returns:
+        The first adapter in the ``inner`` chain without an ``inner`` of its own.
+
+    """
+    inner: ASRAdapter | None = getattr(adapter, "inner", None)
+    while inner is not None:
+        adapter = inner
+        inner = getattr(adapter, "inner", None)
+    return adapter
+
+
+def bypass_window_cache(adapter: ASRAdapter) -> ASRAdapter:
+    """Return the adapter beneath the ASR window cache, keeping every other wrapper.
+
+    Server Warmup uses this: warmup exists to prove the model and the Speech
+    Segmenter load and run, so serving it from cache would let readiness report
+    success on every start after the first without anything being loaded.
 
     Args:
         adapter: An ASR Adapter, possibly a :class:`CachingASRAdapter`.
 
     Returns:
-        The wrapped adapter, or ``adapter`` itself when it is not a decorator.
+        The adapter the cache wraps, or ``adapter`` itself when it is not one.
 
     """
-    inner: ASRAdapter | None = getattr(adapter, "inner", None)
-    return adapter if inner is None else inner
+    return adapter.inner if isinstance(adapter, CachingASRAdapter) else adapter
 
 
 def adapter_honours_prompt(adapter: object) -> bool:

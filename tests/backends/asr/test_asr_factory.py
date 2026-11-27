@@ -20,6 +20,7 @@ from coro.backends.asr.factory import (
 )
 from coro.settings import ServerSettings
 from support.fake_backend_builders import ConfiguredASR, load_configured_asr_builder
+from support.speech_segmenter import FixedSpeechSegmenter
 
 
 def _build(settings: ServerSettings) -> ConfiguredASR:
@@ -207,11 +208,6 @@ def test_unknown_provider_raises():
         ),
         ("faster-whisper", {"asr_onnx_vad": "enabled"}, ["asr_onnx_vad"]),
         ("faster-whisper", {"asr_onnx_vad_threshold": 0.4}, ["asr_onnx_vad_threshold"]),
-        (
-            "faster-whisper",
-            {"asr_speech_segmentation_threshold": 0.4},
-            ["asr_speech_segmentation_threshold"],
-        ),
         ("onnx-genai", {"asr_max_concurrency": 8}, ["asr_max_concurrency"]),
         ("onnx-parakeet-prompt", {"asr_max_concurrency": 8}, ["asr_max_concurrency"]),
     ],
@@ -308,29 +304,20 @@ def test_a_raw_onnx_asr_model_builds_without_vad():
     assert _build(settings).options["vad_enabled"] is False
 
 
-def test_enabled_speech_segmentation_warns_on_a_backend_without_it(caplog):
-    settings = ServerSettings(
-        _env_file=None, model_asr="whisper-large-v3-turbo", asr_speech_segmentation="enabled"
+def test_the_canary_builder_gets_the_speech_segmenter_it_is_given():
+    segmenter = FixedSpeechSegmenter([])
+    settings = ServerSettings(_env_file=None, model_asr="canary-1b-v2")
+
+    adapter = build_asr_adapter(
+        settings, load_builder=load_configured_asr_builder, speech_segmenter=segmenter
     )
-    with caplog.at_level(logging.WARNING, logger="coro.backends.asr.factory"):
-        adapter = _build(settings)
 
-    assert "Speech Segmentation" in caplog.text
-    assert caplog.text.count("Speech Segmentation") == 1
-    assert "vad_enabled" not in adapter.options
+    assert isinstance(adapter, ConfiguredASR)
+    assert adapter.options["speech_segmenter"] is segmenter
 
 
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        {"model_asr": "parakeet-tdt-0.6b-v3"},
-        {"model_asr": "whisper-large-v3-turbo"},
-        {},
-    ],
-)
-def test_no_speech_segmentation_warning_where_it_applies_or_is_off(overrides, caplog):
-    settings = ServerSettings(_env_file=None, **overrides)
-    with caplog.at_level(logging.WARNING, logger="coro.backends.asr.factory"):
-        _build(settings)
-
-    assert "Speech Segmentation" not in caplog.text
+def test_the_speech_segmentation_threshold_is_honoured_by_every_backend():
+    settings = ServerSettings(
+        _env_file=None, model_asr="whisper-large-v3-turbo", asr_speech_segmentation_threshold=0.4
+    )
+    assert warn_ignored_asr_settings(settings) == []

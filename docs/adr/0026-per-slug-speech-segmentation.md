@@ -51,3 +51,9 @@ The ASR Fingerprint (ADR 0016) has no new entry. On `onnx-asr`, `asr_onnx_vad` a
 onnx-asr VAD lowers Transcription Throughput. On one development machine, Parakeet on GPU had a Transcription Throughput of 41 with onnx-asr VAD against 114 without. A deployment that runs Parakeet and needs the previous capacity sets `CORO_ASR_SPEECH_SEGMENTATION=disabled`.
 
 The default slug, `canary-1b-v2`, is unchanged.
+
+## Update: Speech Segmentation on every backend (#153, issue 04a)
+
+`coro/backends/asr/speech_segmentation.py` adds the Speech Segmentation ASR Adapter, so `enabled` now applies on every backend and the startup warning is gone. `build_asr_adapter_stack` builds, outermost first: `CachingASRAdapter`, Speech Segmentation, `LazyASRAdapter`, the backend adapter. Silero runs on CPU. On `onnx-asr`, while `asr_onnx_vad` is `enabled` after resolution (Parakeet by default), onnx-asr VAD keeps carrying Speech Segmentation and the wrapper is not added, so the two never stack.
+
+When the wrapper is added, the ASR Fingerprint records `asr_speech_segmentation`, its threshold and the `onnx-asr` version. When it is not, nothing is added, so the keys above do not change.

@@ -128,9 +128,9 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
         default="auto",
         description="Speech Segmentation: decode only the speech of each ASR Windowing "
         "window. 'auto' follows the Model Slug (enabled for parakeet-tdt-0.6b-v3, "
-        "disabled for the other slugs and for a raw model_asr). Applies only to the "
-        "onnx-asr backend for now, through onnx-asr VAD; other backends log that it "
-        "has no effect. Holds the resolved value, never 'auto', after validation. "
+        "disabled for the other slugs and for a raw model_asr). Applies to every "
+        "backend; on onnx-asr, onnx-asr VAD carries it while asr_onnx_vad is 'enabled'. "
+        "Holds the resolved value, never 'auto', after validation. "
         "See ADR 0026.",
     )
     asr_speech_segmentation_threshold: float = Field(

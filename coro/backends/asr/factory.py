@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from coro.core.models import TranscriptToken
-    from coro.core.protocols import ASRAdapter
+    from coro.core.protocols import ASRAdapter, SpeechSegmenter
     from coro.settings import ServerSettings
 
 logger = get_logger(__name__)
@@ -65,7 +65,6 @@ _PROVIDER_SPECIFIC_SETTINGS: tuple[tuple[str, frozenset[str]], ...] = (
     ("asr_cuda_decoder_step", frozenset({"onnx-canary-split"})),
     ("asr_onnx_vad", frozenset({"onnx-asr"})),
     ("asr_onnx_vad_threshold", frozenset({"onnx-asr"})),
-    ("asr_speech_segmentation_threshold", frozenset({"onnx-asr"})),
     ("asr_max_concurrency", frozenset({"faster-whisper", "onnx-asr", "onnx-canary-split"})),
 )
 
@@ -110,29 +109,6 @@ def warn_ignored_asr_settings(settings: ServerSettings) -> list[str]:
     return ignored
 
 
-def warn_unavailable_speech_segmentation(settings: ServerSettings) -> bool:
-    """Warn when Speech Segmentation is enabled for a backend that does not have it yet.
-
-    Only the ``onnx-asr`` backend applies Speech Segmentation today, through
-    onnx-asr VAD (ADR 0026). Elsewhere the resolved ``enabled`` has no effect.
-
-    Args:
-        settings: Server Startup Selection to inspect.
-
-    Returns:
-        Whether the warning was logged.
-
-    """
-    if settings.asr_speech_segmentation != "enabled" or settings.backend_asr == "onnx-asr":
-        return False
-    logger.warning(
-        "Speech Segmentation is enabled but not available yet for the '%s' ASR Backend "
-        "Provider (available for: onnx-asr). It will have no effect on this run.",
-        settings.backend_asr,
-    )
-    return True
-
-
 # MARK: Provider Builders
 # Each ASR Backend Provider's adapter builder, as (module, function). The module
 # is imported only when its provider is selected, so one provider's heavy
@@ -175,6 +151,7 @@ def build_asr_adapter(
     settings: ServerSettings,
     *,
     load_builder: Callable[[str], Callable[..., ASRAdapter]] = load_asr_adapter_builder,
+    speech_segmenter: SpeechSegmenter | None = None,
 ) -> ASRAdapter:
     """Build an ASR Adapter for the configured ASR Backend Provider.
 
@@ -182,6 +159,9 @@ def build_asr_adapter(
         settings: Server Startup Selection providing the ASR Backend Provider,
             ASR Model Selection, and provider-specific options.
         load_builder: Returns the adapter builder of a provider.
+        speech_segmenter: The Speech Segmenter of Speech Segmentation, when it
+            is enabled. ``onnx-canary-split`` reuses it for its decoder retry
+            instead of loading a second one.
 
     Returns:
         A ready-to-use ASR Adapter.
@@ -192,7 +172,6 @@ def build_asr_adapter(
     """
     provider = settings.backend_asr
     warn_ignored_asr_settings(settings)
-    warn_unavailable_speech_segmentation(settings)
     build = load_builder(provider)
 
     if provider == "onnx-asr":
@@ -226,6 +205,7 @@ def build_asr_adapter(
             max_queue_depth=settings.asr_max_queue_depth,
             hf_token=settings.hf_token.get_secret_value() if settings.hf_token else None,
             fallback_language=settings.asr_fallback_language,
+            **({} if speech_segmenter is None else {"speech_segmenter": speech_segmenter}),
         )
 
     if provider == "onnx-genai":
@@ -335,38 +315,69 @@ class LazyASRAdapter:
 
 # MARK: ASR Adapter Stack
 def build_asr_adapter_stack(settings: ServerSettings, *, lazy: bool = False) -> ASRAdapter:
-    """Build the ASR Adapter, wrapped by the ASR window cache when it is enabled.
+    """Build the ASR Adapter stack for the Server Startup Selection.
 
-    This is the cache's only integration point. Every pipeline and every route
-    reaches the model through the returned object, so the cache cannot drift out
-    of sync with them.
+    Outermost first: the ASR window cache when it is enabled, Speech
+    Segmentation when it wraps the backend adapter, ``LazyASRAdapter`` when
+    ``lazy``, and the backend adapter. Every pipeline and every route reaches
+    the model through the returned object, so the cache cannot drift out of
+    sync with them.
 
     Args:
         settings: Server Startup Selection.
-        lazy: Defer construction of the real adapter until the first window that
-            actually misses the cache.
+        lazy: Defer construction of the backend adapter and of the Speech
+            Segmenter until the first window that actually misses the cache.
 
     Returns:
-        An ASR Adapter, possibly a ``CachingASRAdapter`` decorator.
+        An ASR Adapter, possibly wrapped by Speech Segmentation and by a
+        ``CachingASRAdapter``.
 
     """
+    from coro.backends.asr.speech_segmentation import (
+        SpeechSegmentationASRAdapter,
+        build_speech_segmenter,
+    )
+
     provider = settings.backend_asr
     honours_prompt = PROVIDER_HONOURS_PROMPT.get(provider, True)
-    detects_language = PROVIDER_DETECTS_LANGUAGE.get(provider, False)
-
-    inner: ASRAdapter
-    if lazy:
-        inner = LazyASRAdapter(
-            lambda: build_asr_adapter(settings),
-            honours_prompt=honours_prompt,
-            detects_language=detects_language,
-        )
-    else:
-        inner = build_asr_adapter(settings)
-
+    speech_segmenter = build_speech_segmenter(settings, lazy=lazy)
+    inner = _build_backend_adapter(
+        settings, lazy=lazy, honours_prompt=honours_prompt, speech_segmenter=speech_segmenter
+    )
+    if speech_segmenter is not None:
+        inner = SpeechSegmentationASRAdapter(inner, speech_segmenter=speech_segmenter)
     if settings.asr_cache != "enabled":
         return inner
+    return _with_window_cache(settings, inner, honours_prompt=honours_prompt)
 
+
+def _build_backend_adapter(
+    settings: ServerSettings,
+    *,
+    lazy: bool,
+    honours_prompt: bool,
+    speech_segmenter: SpeechSegmenter | None,
+) -> ASRAdapter:
+    """Build the backend adapter, behind a ``LazyASRAdapter`` when ``lazy``."""
+
+    def build() -> ASRAdapter:
+        if speech_segmenter is None:
+            return build_asr_adapter(settings)
+        return build_asr_adapter(settings, speech_segmenter=speech_segmenter)
+
+    if not lazy:
+        return build()
+    return LazyASRAdapter(
+        build,
+        honours_prompt=honours_prompt,
+        detects_language=PROVIDER_DETECTS_LANGUAGE.get(settings.backend_asr, False),
+    )
+
+
+def _with_window_cache(
+    settings: ServerSettings, inner: ASRAdapter, *, honours_prompt: bool
+) -> ASRAdapter:
+    """Wrap ``inner`` with the ASR window cache."""
     from coro.cache.adapter import CachingASRAdapter
     from coro.cache.fingerprint import asr_fingerprint
     from coro.cache.store import ASRCacheStore

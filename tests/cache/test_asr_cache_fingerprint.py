@@ -292,3 +292,60 @@ def test_parakeet_keys_match_the_explicit_onnx_asr_vad_configuration():
 def test_parakeet_keys_change_from_the_configuration_without_vad():
     without_vad = _slug_fingerprint(backend_asr="onnx-asr", model_asr="nemo-parakeet-tdt-0.6b-v3")
     assert _slug_fingerprint(model_asr="parakeet-tdt-0.6b-v3") != without_vad
+
+
+# MARK: Speech Segmentation ASR Adapter (#153, issue 04a)
+def test_the_speech_segmentation_adapter_records_its_setting_threshold_and_onnx_asr_version():
+    components = fingerprint_components(
+        ServerSettings(
+            _env_file=None,
+            model_asr="whisper-large-v3-turbo",
+            asr_speech_segmentation="enabled",
+            asr_speech_segmentation_threshold=0.4,
+        ),
+        honours_prompt=True,
+    )
+    recorded = dict(components.provider_settings)
+
+    assert recorded["asr_speech_segmentation"] == "enabled"
+    assert recorded["asr_speech_segmentation_threshold"] == pytest.approx(0.4, abs=1e-9)
+    assert recorded["asr_speech_segmenter"].startswith("silero onnx-asr ")
+
+
+def test_the_speech_segmentation_threshold_separates_window_caches():
+    def fingerprint(threshold: float) -> str:
+        return _slug_fingerprint(
+            model_asr="whisper-large-v3-turbo",
+            asr_speech_segmentation="enabled",
+            asr_speech_segmentation_threshold=threshold,
+        )
+
+    assert fingerprint(0.4) != fingerprint(0.5)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"model_asr": "whisper-large-v3-turbo"},
+        {"model_asr": "canary-1b-v2"},
+        {"model_asr": "parakeet-tdt-0.6b-v3"},
+        {"backend_asr": "onnx-asr", "model_asr": "m", "asr_onnx_vad": "enabled"},
+    ],
+)
+def test_no_speech_segmentation_key_without_the_speech_segmentation_adapter(overrides):
+    components = fingerprint_components(
+        ServerSettings(_env_file=None, asr_device="cpu", **overrides), honours_prompt=False
+    )
+    names = {name for name, _ in components.provider_settings}
+
+    assert not names & {
+        "asr_speech_segmentation",
+        "asr_speech_segmentation_threshold",
+        "asr_speech_segmenter",
+    }
+
+
+def test_enabling_the_speech_segmentation_adapter_changes_the_fingerprint():
+    assert _slug_fingerprint(
+        model_asr="canary-1b-v2", asr_speech_segmentation="enabled"
+    ) != _slug_fingerprint(model_asr="canary-1b-v2")

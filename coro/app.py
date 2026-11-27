@@ -131,16 +131,16 @@ async def _warm_up(
 
     from coro.audio import AudioInput
     from coro.bench.data import WARMUP_AUDIO_PATH
-    from coro.cache.adapter import unwrap_asr_adapter
+    from coro.cache.adapter import bypass_window_cache
     from coro.pipelines.factory import build_pipeline
 
-    # Warmup runs against the *wrapped* adapter, never the ASR window
-    # cache: its whole purpose is to prove the model loads and runs, and
-    # a cached warmup would let readiness report success on every start
-    # after the first without anything having been loaded.
+    # Warmup runs beneath the ASR window cache: its whole purpose is to prove
+    # the model loads and runs, and a cached warmup would let readiness report
+    # success on every start after the first without anything having been
+    # loaded. Speech Segmentation stays, so warmup also loads its Speech Segmenter.
     warmup_pipeline = build_pipeline(
         settings,
-        asr=unwrap_asr_adapter(asr_adapter),
+        asr=bypass_window_cache(asr_adapter),
         diarization=diarization_adapter,
         streaming_diarizer_factory=runtime.streaming_diarizer_factory,
     )

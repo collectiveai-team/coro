@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from coro.settings.selection import (
     OnnxVadSelector,
     SpeechSegmentationMode,
     SpeechSegmentationSelector,
 )
+
+if TYPE_CHECKING:
+    from coro.settings.server import ServerSettings
 
 
 @dataclass(frozen=True)
@@ -76,3 +80,14 @@ def resolve_speech_segmentation(
     ):
         vad_threshold = threshold
     return SpeechSegmentationResolution(mode, "enabled", vad_threshold)
+
+
+def speech_segmentation_wraps_adapter(settings: ServerSettings) -> bool:
+    """Return whether the Speech Segmentation ASR Adapter wraps the backend adapter.
+
+    It does when the resolved Speech Segmentation is ``enabled``, except while
+    onnx-asr VAD is in use on the ``onnx-asr`` backend: that backend already
+    decodes Speech Spans, and the two never stack.
+    """
+    onnx_asr_vad = settings.backend_asr == "onnx-asr" and settings.asr_onnx_vad == "enabled"
+    return settings.asr_speech_segmentation == "enabled" and not onnx_asr_vad

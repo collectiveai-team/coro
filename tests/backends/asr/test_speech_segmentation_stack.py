@@ -1,0 +1,169 @@
+"""Speech Segmentation inside the ASR Adapter stack that ``build_asr_adapter_stack`` builds.
+
+The backend adapter and the Silero builder are replaced with in-memory ones, so
+no model loads.
+"""
+
+from __future__ import annotations
+
+import pytest
+from starlette.testclient import TestClient
+
+from coro.app import create_app
+from coro.backends.asr import factory as asr_factory
+from coro.backends.asr import silero_segmenter
+from coro.backends.asr.factory import LazyASRAdapter, build_asr_adapter_stack
+from coro.backends.asr.speech_segmentation import SpeechSegmentationASRAdapter
+from coro.cache.adapter import CachingASRAdapter
+from coro.core.models import TranscriptToken
+from coro.settings import ServerSettings
+from support.adapters import RecordingASR
+from support.speech_segmenter import FixedSpeechSegmenter
+
+PCM = b"\x00\x00" * 16000
+WHISPER_WITH_SEGMENTATION = {
+    "model_asr": "whisper-large-v3-turbo",
+    "asr_speech_segmentation": "enabled",
+}
+
+
+class CanaryLikeASR(RecordingASR):
+    """A RecordingASR that, like Canary, resolves a language to its base subtag."""
+
+    honours_prompt = False
+    fallback_language = "es"
+
+    def resolve_language(self, language: str | None) -> str:
+        return (language or self.fallback_language).split("-")[0]
+
+
+@pytest.fixture
+def segmenters(monkeypatch) -> list[tuple[str, float, FixedSpeechSegmenter]]:
+    """Serve the Silero builder in-memory Speech Segmenters, keeping how each was built."""
+    built: list[tuple[str, float, FixedSpeechSegmenter]] = []
+
+    def build(device: str = "auto", *, threshold: float = 0.5) -> FixedSpeechSegmenter:
+        segmenter = FixedSpeechSegmenter([(0, 8000)])
+        built.append((device, threshold, segmenter))
+        return segmenter
+
+    monkeypatch.setattr(silero_segmenter, "build_silero_speech_segmenter", build)
+    return built
+
+
+@pytest.fixture
+def backend(monkeypatch) -> list[dict]:
+    """Serve the ASR Backend Adapter Factory a RecordingASR, keeping its options."""
+    builds: list[dict] = []
+
+    def build(settings, **options):
+        builds.append({"adapter": RecordingASR(), **options})
+        return builds[-1]["adapter"]
+
+    monkeypatch.setattr(asr_factory, "build_asr_adapter", build)
+    return builds
+
+
+def _settings(tmp_path, **overrides) -> ServerSettings:
+    return ServerSettings(_env_file=None, asr_cache_dir=str(tmp_path / "cache"), **overrides)
+
+
+def test_the_stack_is_cache_then_speech_segmentation_then_lazy_then_backend(
+    tmp_path, segmenters, backend, undetectable_filesystem
+):
+    settings = _settings(tmp_path, asr_cache="enabled", **WHISPER_WITH_SEGMENTATION)
+
+    stack = build_asr_adapter_stack(settings, lazy=True)
+
+    assert isinstance(stack, CachingASRAdapter)
+    assert isinstance(stack.inner, SpeechSegmentationASRAdapter)
+    assert isinstance(stack.inner.inner, LazyASRAdapter)
+
+
+def test_silero_runs_on_cpu_with_the_configured_threshold(tmp_path, segmenters, backend):
+    settings = _settings(
+        tmp_path,
+        asr_device="cuda",
+        asr_speech_segmentation_threshold=0.3,
+        **WHISPER_WITH_SEGMENTATION,
+    )
+
+    build_asr_adapter_stack(settings)
+
+    assert [(device, threshold) for device, threshold, _ in segmenters] == [("cpu", 0.3)]
+
+
+def test_the_backend_builder_gets_the_same_speech_segmenter(tmp_path, segmenters, backend):
+    build_asr_adapter_stack(
+        _settings(tmp_path, model_asr="canary-1b-v2", asr_speech_segmentation="enabled")
+    )
+
+    (build,) = backend
+    assert build["speech_segmenter"] is segmenters[0][2]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"model_asr": "whisper-large-v3-turbo"},
+        {"model_asr": "parakeet-tdt-0.6b-v3"},
+        {"backend_asr": "onnx-asr", "model_asr": "m", "asr_onnx_vad": "enabled"},
+    ],
+)
+def test_no_wrapper_when_disabled_or_when_onnx_asr_vad_is_in_use(
+    tmp_path, segmenters, backend, overrides
+):
+    stack = build_asr_adapter_stack(_settings(tmp_path, **overrides))
+
+    assert not isinstance(stack, SpeechSegmentationASRAdapter)
+    assert segmenters == []
+    assert "speech_segmenter" not in backend[0]
+
+
+@pytest.mark.asyncio
+async def test_a_cached_window_loads_neither_the_model_nor_the_speech_segmenter(
+    tmp_path, segmenters, backend, undetectable_filesystem
+):
+    settings = _settings(tmp_path, asr_cache="enabled", **WHISPER_WITH_SEGMENTATION)
+    await build_asr_adapter_stack(settings, lazy=True).transcribe_pcm(PCM)
+    builds_after_cold_run = (len(backend), len(segmenters))
+
+    await build_asr_adapter_stack(settings, lazy=True).transcribe_pcm(PCM)
+
+    assert builds_after_cold_run == (1, 1)
+    assert (len(backend), len(segmenters)) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_canary_cache_keys_treat_a_locale_and_its_base_language_as_one(
+    tmp_path, segmenters, monkeypatch, undetectable_filesystem
+):
+    inner = CanaryLikeASR([TranscriptToken(start=0.0, end=0.1, text=" hola")])
+    monkeypatch.setattr(asr_factory, "build_asr_adapter", lambda settings, **options: inner)
+    settings = _settings(
+        tmp_path, asr_cache="enabled", model_asr="canary-1b-v2", asr_speech_segmentation="enabled"
+    )
+    stack = build_asr_adapter_stack(settings)
+
+    await stack.transcribe_pcm(PCM, language="es-US")
+    await stack.transcribe_pcm(PCM, language="es")
+    await stack.transcribe_pcm(PCM)
+
+    assert inner.languages == ["es"]
+
+
+def test_server_warmup_reaches_the_speech_segmenter_on_every_start(
+    tmp_path, segmenters, backend, undetectable_filesystem
+):
+    settings = _settings(
+        tmp_path, asr_cache="enabled", warmup="enabled", **WHISPER_WITH_SEGMENTATION
+    )
+
+    readiness = []
+    for _ in range(2):
+        with TestClient(create_app(settings)) as client:
+            readiness.append(client.get("/health").json()["warmup_ready"])
+
+    assert readiness == [True, True]
+    assert [bool(segmenter.calls) for _, _, segmenter in segmenters] == [True, True]
+    assert {size for build in backend for size in build["adapter"].window_sizes} == {16000}

@@ -10,9 +10,16 @@ from __future__ import annotations
 import pytest
 
 from coro.backends.asr.factory import PROVIDER_HONOURS_PROMPT, LazyASRAdapter
-from coro.cache.adapter import CachingASRAdapter, adapter_honours_prompt, unwrap_asr_adapter
+from coro.backends.asr.speech_segmentation import SpeechSegmentationASRAdapter
+from coro.cache.adapter import (
+    CachingASRAdapter,
+    adapter_honours_prompt,
+    bypass_window_cache,
+    unwrap_asr_adapter,
+)
 from coro.cache.store import ASRCacheStore
 from coro.core.models import TranscriptToken
+from support.speech_segmenter import FixedSpeechSegmenter
 
 _PCM_A = b"\x01\x02" * 800
 _PCM_B = b"\x03\x04" * 800
@@ -270,6 +277,22 @@ def test_unwrapping_reaches_the_real_adapter(store):
 def test_unwrapping_an_undecorated_adapter_returns_it_unchanged():
     inner = _RecordingASR()
     assert unwrap_asr_adapter(inner) is inner
+
+
+def test_unwrapping_follows_every_wrapper_down_to_the_backend_adapter(store):
+    inner = _RecordingASR()
+    segmented = SpeechSegmentationASRAdapter(inner, speech_segmenter=FixedSpeechSegmenter([]))
+
+    assert unwrap_asr_adapter(_cached(segmented, store)) is inner
+
+
+def test_bypassing_the_window_cache_keeps_speech_segmentation(store):
+    segmented = SpeechSegmentationASRAdapter(
+        _RecordingASR(), speech_segmenter=FixedSpeechSegmenter([])
+    )
+
+    assert bypass_window_cache(_cached(segmented, store)) is segmented
+    assert bypass_window_cache(segmented) is segmented
 
 
 # MARK: Auto-LID passthrough (ticket 05)
