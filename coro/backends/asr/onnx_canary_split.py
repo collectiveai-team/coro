@@ -180,15 +180,24 @@ from coro.backends.asr.onnx_canary_split_adapter import (
 from coro.backends.asr.onnx_canary_split_artifacts import _resolve_artifacts
 from coro.backends.asr.onnx_canary_split_decoder import _split_canary_asr_class
 from coro.backends.asr.onnx_canary_split_language import resolve_canary_language
+from coro.backends.asr.onnx_canary_split_retry import build_decoder_retry
 from coro.backends.asr.onnx_session import build_asr_session_options, providers_for_device
+from coro.backends.asr.silero_segmenter import build_silero_speech_segmenter
 from coro.core.logger import get_logger
-from coro.settings.selection import DEFAULT_CANARY_ALIGNMENT_MODEL, CanaryAlignmentModel
+from coro.settings.selection import (
+    DEFAULT_CANARY_ALIGNMENT_MODEL,
+    DEFAULT_CANARY_CUDA_DECODER_STEP,
+    FP32_QUANTIZATION_SENTINEL,
+    CanaryAlignmentModel,
+    CanaryCudaDecoderStep,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
     from coro.backends.asr.canary_ctc_alignment import CanaryWordAligner
+    from coro.core.protocols import SpeechSegmenter
 
 __all__ = [
     "OnnxCanarySplitASRAdapter",
@@ -212,6 +221,8 @@ def build_onnx_canary_split_adapter(
     hf_token: str | None = None,
     fallback_language: str = "en",
     word_aligner: CanaryWordAligner | None = None,
+    cuda_decoder_step: CanaryCudaDecoderStep = DEFAULT_CANARY_CUDA_DECODER_STEP,
+    speech_segmenter: SpeechSegmenter | None = None,
 ) -> OnnxCanarySplitASRAdapter:
     """Construct and return an OnnxCanarySplitASRAdapter.
 
@@ -249,6 +260,14 @@ def build_onnx_canary_split_adapter(
             onnx_asr's prefix -- is what a no-language request decodes with.
 
         word_aligner: Optional injected alignment adapter. When absent, load alignment_model.
+        cuda_decoder_step: ``decoder_step`` graph when the decoder runs on CUDA.
+            ``"fp32-with-quantized-retry"`` loads the fp32 step and retries
+            windows with the ``decoder_quantization`` step on CPU (see
+            ``onnx_canary_split_retry.py``); ``"quantized"`` loads the
+            ``decoder_quantization`` step as on CPU. Ignored on CPU and when
+            ``decoder_quantization`` is already fp32.
+        speech_segmenter: Optional injected Speech Segmenter for the retry.
+            When absent and the retry is active, load Silero on CPU.
 
     Returns:
         Initialised adapter ready for use.
@@ -263,10 +282,14 @@ def build_onnx_canary_split_adapter(
 
     from coro.backends.asr.alignment_model import build_alignment_model
 
+    resolved_providers = providers if providers is not None else providers_for_device(device)
+    retry_quantization = _retry_decoder_quantization(
+        resolved_providers, decoder_quantization, cuda_decoder_step
+    )
     artifacts = _resolve_artifacts(
         model_asr,
         quantization=quantization,
-        decoder_quantization=decoder_quantization,
+        decoder_quantization=None if retry_quantization else decoder_quantization,
         hf_token=hf_token,
     )
     # ``model_files`` dict keys are onnx_asr's own constructor contract.
@@ -279,14 +302,14 @@ def build_onnx_canary_split_adapter(
     if artifacts.config is not None:
         model_files["config"] = artifacts.config
 
-    resolved_providers = providers if providers is not None else providers_for_device(device)
     session_options = build_asr_session_options()
     logger.info(
         "Loading onnx-canary-split model from '%s' (quantization=%s, "
-        "decoder_quantization=%s, providers=%s).",
+        "decoder_quantization=%s, retry_decoder_quantization=%s, providers=%s).",
         model_asr,
         quantization,
-        decoder_quantization,
+        None if retry_quantization else decoder_quantization,
+        retry_quantization,
         resolved_providers,
     )
     manager = Manager(sess_options=session_options, providers=resolved_providers)
@@ -297,11 +320,44 @@ def build_onnx_canary_split_adapter(
         word_aligner = build_alignment_model(
             alignment_model, providers=resolved_providers, hf_token=hf_token
         )
+    decoder_retry = None
+    if retry_quantization is not None:
+        decoder_retry = build_decoder_retry(
+            asr,
+            model_asr=model_asr,
+            quantization=quantization,
+            decoder_quantization=retry_quantization,
+            hf_token=hf_token,
+            session_options=session_options,
+            speech_segmenter=speech_segmenter or build_silero_speech_segmenter(device="cpu"),
+        )
     return OnnxCanarySplitASRAdapter(
         asr,
+        decoder_retry=decoder_retry,
         admission=build_admission_controller(
             max_concurrency=max_concurrency, max_queue_depth=max_queue_depth
         ),
         fallback_language=fallback_language,
         word_aligner=word_aligner,
     )
+
+
+def _retry_decoder_quantization(
+    providers: Sequence[str] | None,
+    decoder_quantization: str | None,
+    cuda_decoder_step: CanaryCudaDecoderStep,
+) -> str | None:
+    """Return the quantized ``decoder_step`` to retry with, or None to decode as configured.
+
+    The fp32 step with a quantized retry applies only when the decoder runs on
+    CUDA and a quantized step is configured.
+    """
+    import onnxruntime as rt
+
+    candidates = providers if providers is not None else rt.get_available_providers()
+    on_cuda = bool(candidates) and candidates[0] == "CUDAExecutionProvider"
+    if not on_cuda or cuda_decoder_step != "fp32-with-quantized-retry":
+        return None
+    if decoder_quantization in (None, FP32_QUANTIZATION_SENTINEL):
+        return None
+    return decoder_quantization

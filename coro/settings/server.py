@@ -10,12 +10,14 @@ from pydantic_settings import SettingsConfigDict
 
 from coro.settings.selection import (
     DEFAULT_CANARY_ALIGNMENT_MODEL,
+    DEFAULT_CANARY_CUDA_DECODER_STEP,
     DEFAULT_MODEL_SLUG,
     FP32_QUANTIZATION_SENTINEL,
     MODEL_SLUGS,
     ASRBackendProvider,
     ASRDevice,
     CanaryAlignmentModel,
+    CanaryCudaDecoderStep,
     DiarizationBackendProvider,
     DiarizationDevice,
     DiarizationLatencyTier,
@@ -98,6 +100,16 @@ class ServerSettings(ASRWindowSettings):
     asr_alignment_model: CanaryAlignmentModel = Field(
         default=DEFAULT_CANARY_ALIGNMENT_MODEL,
         description="Word alignment model for the onnx-canary-split ASR Backend Provider.",
+    )
+    asr_cuda_decoder_step: CanaryCudaDecoderStep = Field(
+        default=DEFAULT_CANARY_CUDA_DECODER_STEP,
+        description="onnx-canary-split decoder_step graph when the decoder runs on CUDA; "
+        "ignored on CPU and by every other ASR Backend Provider. "
+        "'fp32-with-quantized-retry' decodes with the fp32 step and decodes a window "
+        "again with the asr_decoder_quantization step, on CPU, when CTC alignment "
+        "rejects it, when it repeats a phrase, or when 5 s of its speech has no "
+        "aligned word. 'quantized' decodes every window with the "
+        "asr_decoder_quantization step, as on CPU.",
     )
     asr_fallback_language: str = Field(
         default="en",

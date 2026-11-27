@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, assert_never
 
 from coro.backends.asr.canary_ctc_alignment import CANARY_CTC_REVISION, CTC_INPUT_PADDING
 from coro.backends.asr.omnilingual_ctc_alignment import OMNILINGUAL_CTC_REVISION
+from coro.backends.asr.onnx_canary_split_retry import CANARY_DECODER_RETRY_REVISION
 from coro.settings.host import host_environment
 from coro.settings.selection import (
     DEFAULT_CANARY_ALIGNMENT_MODEL,
@@ -304,12 +305,27 @@ def fingerprint_components(
         window_seconds=window_seconds,
         overlap_seconds=overlap_seconds,
         honours_prompt=honours_prompt,
-        provider_settings=tuple(
-            (name, getattr(settings, name))
-            for name, honouring_providers in PREDICTION_AFFECTING_SETTINGS
-            if provider in honouring_providers
+        provider_settings=(
+            *(
+                (name, getattr(settings, name))
+                for name, honouring_providers in PREDICTION_AFFECTING_SETTINGS
+                if provider in honouring_providers
+            ),
+            *_cuda_decoder_step_identity(settings, device),
         ),
     )
+
+
+def _cuda_decoder_step_identity(
+    settings: ServerSettings, device: str
+) -> tuple[tuple[str, str], ...]:
+    """Identify Canary's CUDA decoder step and retry rule; empty where they do not apply."""
+    if settings.backend_asr != "onnx-canary-split" or device != "cuda":
+        return ()
+    step = settings.asr_cuda_decoder_step
+    if step == "fp32-with-quantized-retry":
+        step = f"{step} r{CANARY_DECODER_RETRY_REVISION} onnx-asr {_module_version('onnx-asr')}"
+    return (("asr_cuda_decoder_step", step),)
 
 
 def asr_fingerprint(

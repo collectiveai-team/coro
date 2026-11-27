@@ -221,3 +221,13 @@ def test_a_prompt_keys_differently_when_it_is_supplied():
 
 def test_two_different_prompts_key_differently():
     assert _key(prompt="alpha") != _key(prompt="beta")
+
+
+def test_cuda_decoder_step_changes_the_canary_fingerprint_on_cuda():
+    canary = {"backend_asr": "onnx-canary-split", "asr_device": "cuda"}
+    assert _fingerprint(**canary, asr_cuda_decoder_step="quantized") != _fingerprint(**canary)
+
+
+def test_cuda_decoder_step_is_a_no_op_on_cpu():
+    canary = {"backend_asr": "onnx-canary-split", "asr_device": "cpu"}
+    assert _fingerprint(**canary, asr_cuda_decoder_step="quantized") == _fingerprint(**canary)
