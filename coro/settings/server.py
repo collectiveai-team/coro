@@ -129,7 +129,7 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
         description="Speech Segmentation: decode only the speech of each ASR Windowing "
         "window. 'auto' follows the Model Slug (enabled for parakeet-tdt-0.6b-v3, "
         "disabled for the other slugs and for a raw model_asr). Applies to every "
-        "backend; on onnx-asr, onnx-asr VAD carries it while asr_onnx_vad is 'enabled'. "
+        "backend. "
         "Holds the resolved value, never 'auto', after validation. "
         "See ADR 0026.",
     )
@@ -141,14 +141,13 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
         default="disabled",
         description="Deprecated alias of asr_speech_segmentation on the onnx-asr "
         "backend, used only when asr_speech_segmentation is not set; ignored by every "
-        "other backend. After validation it holds whether onnx-asr VAD is in use. "
+        "other backend. "
         "See ADR 0026.",
     )
     asr_onnx_vad_threshold: float | None = Field(
         default=None,
         description="Deprecated alias of asr_speech_segmentation_threshold on the "
-        "onnx-asr backend, used only when that threshold is not set. After validation "
-        "it holds the onnx-asr VAD threshold while onnx-asr VAD is in use.",
+        "onnx-asr backend, used only when that threshold is not set.",
     )
     backend_diarization: DiarizationBackendProvider = Field(
         default="none",
@@ -317,8 +316,6 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
         )
         self.asr_speech_segmentation = resolution.speech_segmentation
         self.asr_speech_segmentation_threshold = resolution.speech_segmentation_threshold
-        self.asr_onnx_vad = resolution.asr_onnx_vad
-        self.asr_onnx_vad_threshold = resolution.asr_onnx_vad_threshold
         return self
 
     @model_validator(mode="after")

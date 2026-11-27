@@ -2,7 +2,7 @@
 
 Verifies the adapter no longer builds inference sessions at library defaults:
 the tuned options object is constructed with the intended values and is handed
-to both ``onnx_asr.load_model`` and ``onnx_asr.load_vad``. Critically, the
+to ``onnx_asr.load_model``. Critically, the
 intra-op thread count stays at the ``0`` sentinel, because any explicit value
 disables ONNX Runtime's per-core affinitisation.
 
@@ -62,12 +62,8 @@ def fake_onnx_asr(monkeypatch):
     """Install a stub ``onnx_asr`` module and yield its mocked loaders."""
     model = SimpleNamespace()
     model.with_timestamps = lambda: model
-    model.with_vad = lambda *_args, **_kwargs: model
 
-    module = SimpleNamespace(
-        load_model=MagicMock(return_value=model),
-        load_vad=MagicMock(return_value=object()),
-    )
+    module = SimpleNamespace(load_model=MagicMock(return_value=model))
     monkeypatch.setitem(sys.modules, "onnx_asr", module)
     return module
 
@@ -83,17 +79,6 @@ def test_load_model_receives_the_tuned_session_options(fake_onnx_asr):
     assert isinstance(options, rt.SessionOptions)
     assert options.intra_op_num_threads == AFFINITISING_INTRA_OP_THREADS
     assert options.get_session_config_entry("session.intra_op.spin_duration_us") == SPIN_DURATION_US
-
-
-def test_vad_session_receives_the_same_tuned_options(fake_onnx_asr):
-    """The Silero VAD session is tuned too, not left at defaults."""
-    from coro.backends.asr.onnx_asr import build_onnx_asr_adapter
-
-    build_onnx_asr_adapter("nemo-parakeet-tdt-0.6b-v3", device="cpu", vad_enabled=True)
-
-    model_options = fake_onnx_asr.load_model.call_args.kwargs["sess_options"]
-    vad_options = fake_onnx_asr.load_vad.call_args.kwargs["sess_options"]
-    assert vad_options is model_options
 
 
 def test_builder_wires_the_configured_admission_policy(fake_onnx_asr):

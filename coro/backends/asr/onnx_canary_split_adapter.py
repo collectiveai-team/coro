@@ -24,7 +24,7 @@ from coro.backends.asr.subword_tokens import words_from_text
 from coro.core.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from coro.backends.asr.canary_ctc_alignment import CanaryWordAligner
     from coro.backends.asr.onnx_canary_split_retry import DecoderRetry, RetryReason
@@ -200,36 +200,70 @@ class OnnxCanarySplitASRAdapter:
         audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
 
         async with self._admission.admit():
-            return await asyncio.to_thread(self._transcribe_window, pcm, audio, resolved)
+            clips = await asyncio.to_thread(self._transcribe_clips, [pcm], [audio], resolved)
+        return clips[0]
 
-    def _transcribe_window(
-        self, pcm: bytes, audio: npt.NDArray[np.float32], language: str
-    ) -> list[TranscriptToken]:
-        """Decode one window, retry it with the INT8 decoder step when needed, and align it.
+    async def transcribe_pcm_batch(
+        self,
+        pcms: Sequence[bytes],
+        *,
+        language: str | None = None,
+        prompt: str | None = None,
+    ) -> list[list[TranscriptToken]]:
+        """Transcribe several clips with one ``recognize_batch`` call and one admission.
 
-        A failed alignment does not fail the request: the window keeps its
-        decoded words, with timings spread evenly across the window.
+        Each clip is aligned on its own, and gets the INT8 retry and the
+        alignment fallback on its own, as in :meth:`transcribe_pcm`. Each
+        clip's tokens are relative to that clip's start. ``prompt`` is ignored.
+
+        Raises:
+            AsrCapacityError: If the admission queue is full.
+            AsrUnsupportedLanguageError: As for :meth:`transcribe_pcm`.
+
         """
-        text, tokens = self._decode_and_align(self._asr, audio, language)
+        if not pcms:
+            return []
+        resolved = self.resolve_language(language)
+        audios = [np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0 for pcm in pcms]
+
+        async with self._admission.admit():
+            return await asyncio.to_thread(self._transcribe_clips, pcms, audios, resolved)
+
+    def _transcribe_clips(
+        self, pcms: Sequence[bytes], audios: list[npt.NDArray[np.float32]], language: str
+    ) -> list[list[TranscriptToken]]:
+        """Decode the clips in one batch, then retry and align each clip on its own.
+
+        A failed alignment does not fail the request: the clip keeps its
+        decoded words, with timings spread evenly across the clip.
+        """
+        texts = _decode_texts(self._asr, audios, language)
+        return [
+            self._finish_clip(pcm, audio, text, language)
+            for pcm, audio, text in zip(pcms, audios, texts, strict=True)
+        ]
+
+    def _finish_clip(
+        self, pcm: bytes, audio: npt.NDArray[np.float32], text: str, language: str
+    ) -> list[TranscriptToken]:
+        """Align one decoded clip, retry it with the INT8 step when needed, or spread its words."""
+        text, tokens = self._align(audio, text)
         retry = self._decoder_retry
         if retry is not None:
             spans = retry.speech_segmenter.speech_spans(pcm) if tokens is not None else []
             reason = retry_reason(text, tokens, spans, len(audio))
             if reason is not None:
                 self._count_retry(reason)
-                retried = self._decode_and_align(retry.asr, audio, language)
+                retried = self._align(audio, _decode_texts(retry.asr, [audio], language)[0])
                 text, tokens = keep_reading(reason, (text, tokens), retried)
         if tokens is not None:
             return tokens
         return self._spread_words(text, len(audio) / SAMPLE_RATE)
 
-    def _decode_and_align(
-        self, asr: SplitCanaryAsr, audio: npt.NDArray[np.float32], language: str
+    def _align(
+        self, audio: npt.NDArray[np.float32], text: str
     ) -> tuple[str, list[TranscriptToken] | None]:
-        """Decode one window with ``asr`` and align its text; None when alignment rejects it."""
-        lengths = np.array([len(audio)], dtype=np.int64)
-        result = next(iter(asr.recognize_batch(audio[None, :], lengths, language=language)))
-        text = (getattr(result, "text", "") or "").strip()
+        """Align a decoded text to its clip; None when alignment rejects it."""
         if not text:
             return text, []
         try:
@@ -250,3 +284,15 @@ class OnnxCanarySplitASRAdapter:
     def _count_retry(self, reason: RetryReason) -> None:
         with self._counts_lock:
             self._decoder_retries[reason] = self._decoder_retries.get(reason, 0) + 1
+
+
+def _decode_texts(
+    asr: SplitCanaryAsr, audios: list[npt.NDArray[np.float32]], language: str
+) -> list[str]:
+    """Decode the clips with one ``recognize_batch`` call and return each stripped text."""
+    lengths = np.array([len(audio) for audio in audios], dtype=np.int64)
+    batch = np.zeros((len(audios), int(lengths.max())), dtype=np.float32)
+    for row, audio in enumerate(audios):
+        batch[row, : len(audio)] = audio
+    results = asr.recognize_batch(batch, lengths, language=language)
+    return [(getattr(result, "text", "") or "").strip() for result in results]

@@ -341,7 +341,7 @@ A model integration that produces transcript tokens from audio while hiding back
 _Avoid_: Transcription engine wrapper, route model
 
 **Speech Segmentation**:
-An ASR Adapter wrapper that splits each ASR Windowing window into Speech Spans, sends each Speech Span to the wrapped ASR Adapter, and shifts the returned tokens by the Speech Span's start.
+An ASR Adapter wrapper that splits each ASR Windowing window into Speech Spans, sends them to the wrapped ASR Adapter one at a time or in batches of up to 8, and shifts the returned tokens by the Speech Span's start.
 _Avoid_: Segmentation (alone), VAD
 
 **Speech Segmenter**:

@@ -1,9 +1,11 @@
 """Speech Segmentation: an ASR Adapter wrapper that decodes only the Speech Spans of a window.
 
 The Speech Segmenter runs in a worker thread before the wrapped adapter is
-called, so it holds no admission permit. Each Speech Span goes through the
-wrapped adapter's ``transcribe_pcm`` and takes its own permit there, so a window
-with N Speech Spans takes N admissions and rejection works as for whole windows.
+called, so it holds no admission permit. When the wrapped adapter implements
+``transcribe_pcm_batch`` (the providers in ``PROVIDER_DECODES_BATCH``), the
+Speech Spans go to it in batches of up to ``SPAN_BATCH_SIZE``, one admission per
+batch. Otherwise each Speech Span goes through ``transcribe_pcm`` and takes its
+own admission. Either way rejection works as for whole windows.
 """
 
 from __future__ import annotations
@@ -12,11 +14,12 @@ import asyncio
 import threading
 import time
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from coro.audio import BYTES_PER_SAMPLE, SAMPLE_RATE
 from coro.core.logger import get_logger
 from coro.core.prompt import bounded_prompt
+from coro.core.protocols import BatchASRAdapter
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -27,6 +30,9 @@ if TYPE_CHECKING:
     from coro.settings import ServerSettings
 
 logger = get_logger(__name__)
+
+SPAN_BATCH_SIZE: Final = 8
+"""The most Speech Spans sent to ``transcribe_pcm_batch`` in one call."""
 
 
 def shift_tokens(tokens: Sequence[TranscriptToken], seconds: float) -> list[TranscriptToken]:
@@ -153,12 +159,38 @@ class SpeechSegmentationASRAdapter:
         logger.info(
             "speech_segmentation spans=%d elapsed=%.3fs", len(spans), time.perf_counter() - started
         )
+        clips = [pcm[start * BYTES_PER_SAMPLE : end * BYTES_PER_SAMPLE] for start, end in spans]
+        if isinstance(self._inner, BatchASRAdapter):
+            decoded = await _decode_in_batches(self._inner, clips, language, prompt)
+        else:
+            decoded = await _decode_in_sequence(self._inner, clips, language, prompt)
         tokens: list[TranscriptToken] = []
-        for start, end in spans:
-            decoded = await self._inner.transcribe_pcm(
-                pcm[start * BYTES_PER_SAMPLE : end * BYTES_PER_SAMPLE],
-                language=language,
-                prompt=span_prompt(prompt, tokens),
-            )
-            tokens.extend(shift_tokens(decoded, start / SAMPLE_RATE))
+        for (start, _), span_tokens in zip(spans, decoded, strict=True):
+            tokens.extend(shift_tokens(span_tokens, start / SAMPLE_RATE))
         return tokens
+
+
+async def _decode_in_batches(
+    asr: BatchASRAdapter, clips: list[bytes], language: str | None, prompt: str | None
+) -> list[list[TranscriptToken]]:
+    """Decode the Speech Spans in batches of ``SPAN_BATCH_SIZE``, each with the window prompt."""
+    decoded: list[list[TranscriptToken]] = []
+    for first in range(0, len(clips), SPAN_BATCH_SIZE):
+        batch = clips[first : first + SPAN_BATCH_SIZE]
+        decoded.extend(await asr.transcribe_pcm_batch(batch, language=language, prompt=prompt))
+    return decoded
+
+
+async def _decode_in_sequence(
+    asr: ASRAdapter, clips: list[bytes], language: str | None, prompt: str | None
+) -> list[list[TranscriptToken]]:
+    """Decode the Speech Spans one at a time, each prompted with the text before it."""
+    decoded: list[list[TranscriptToken]] = []
+    earlier: list[TranscriptToken] = []
+    for clip in clips:
+        span_tokens = await asr.transcribe_pcm(
+            clip, language=language, prompt=span_prompt(prompt, earlier)
+        )
+        decoded.append(span_tokens)
+        earlier.extend(span_tokens)
+    return decoded

@@ -13,6 +13,7 @@ from coro.app import create_app
 from coro.backends.asr import factory as asr_factory
 from coro.backends.asr import silero_segmenter
 from coro.backends.asr.factory import LazyASRAdapter, build_asr_adapter_stack
+from coro.backends.asr.lazy_adapter import LazyBatchASRAdapter
 from coro.backends.asr.speech_segmentation import SpeechSegmentationASRAdapter
 from coro.cache.adapter import CachingASRAdapter
 from coro.core.models import TranscriptToken
@@ -106,18 +107,84 @@ def test_the_backend_builder_gets_the_same_speech_segmenter(tmp_path, segmenters
     "overrides",
     [
         {"model_asr": "whisper-large-v3-turbo"},
-        {"model_asr": "parakeet-tdt-0.6b-v3"},
-        {"backend_asr": "onnx-asr", "model_asr": "m", "asr_onnx_vad": "enabled"},
+        {"model_asr": "parakeet-tdt-0.6b-v3", "asr_speech_segmentation": "disabled"},
     ],
 )
-def test_no_wrapper_when_disabled_or_when_onnx_asr_vad_is_in_use(
-    tmp_path, segmenters, backend, overrides
-):
+def test_no_wrapper_when_disabled(tmp_path, segmenters, backend, overrides):
     stack = build_asr_adapter_stack(_settings(tmp_path, **overrides))
 
     assert not isinstance(stack, SpeechSegmentationASRAdapter)
     assert segmenters == []
     assert "speech_segmenter" not in backend[0]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"model_asr": "parakeet-tdt-0.6b-v3"},
+        {"backend_asr": "onnx-asr", "model_asr": "m", "asr_onnx_vad": "enabled"},
+    ],
+)
+def test_parakeet_and_the_onnx_vad_alias_get_the_speech_segmentation_wrapper(
+    tmp_path, segmenters, backend, overrides
+):
+    stack = build_asr_adapter_stack(_settings(tmp_path, **overrides))
+
+    assert isinstance(stack, SpeechSegmentationASRAdapter)
+    assert [(device, threshold) for device, threshold, _ in segmenters] == [("cpu", 0.5)]
+
+
+@pytest.mark.parametrize(
+    ("model_asr", "decodes_batch"),
+    [("parakeet-tdt-0.6b-v3", True), ("canary-1b-v2", True), ("whisper-large-v3-turbo", False)],
+)
+def test_the_lazy_adapter_offers_batch_decoding_only_for_batch_providers(
+    tmp_path, segmenters, backend, model_asr, decodes_batch
+):
+    settings = _settings(tmp_path, model_asr=model_asr, asr_speech_segmentation="enabled")
+
+    stack = build_asr_adapter_stack(settings, lazy=True)
+
+    assert isinstance(stack, SpeechSegmentationASRAdapter)
+    assert isinstance(stack.inner, LazyASRAdapter)
+    assert hasattr(stack.inner, "transcribe_pcm_batch") is decodes_batch
+    assert backend == []
+
+
+@pytest.mark.asyncio
+async def test_the_lazy_adapter_forwards_a_batch_to_the_backend_it_builds():
+    built: list[BatchRecordingASR] = []
+
+    def build() -> BatchRecordingASR:
+        built.append(BatchRecordingASR())
+        return built[-1]
+
+    lazy = LazyBatchASRAdapter(build, honours_prompt=False)
+
+    result = await lazy.transcribe_pcm_batch([PCM, PCM[:100]], language="es")
+
+    assert [len(tokens) for tokens in result] == [1, 1]
+    assert [batch for asr in built for batch in asr.batches] == [[16000, 50]]
+
+
+@pytest.mark.asyncio
+async def test_the_lazy_batch_adapter_rejects_a_backend_without_batch_decoding():
+    lazy = LazyBatchASRAdapter(RecordingASR, honours_prompt=False)
+
+    with pytest.raises(TypeError, match="transcribe_pcm_batch"):
+        await lazy.transcribe_pcm_batch([PCM])
+
+
+class BatchRecordingASR(RecordingASR):
+    """A RecordingASR that also decodes batches, keeping each batch's clip sizes."""
+
+    def __init__(self) -> None:
+        super().__init__([TranscriptToken(start=0.0, end=0.1, text=" hola")])
+        self.batches: list[list[int]] = []
+
+    async def transcribe_pcm_batch(self, pcms, *, language=None, prompt=None):
+        self.batches.append([len(pcm) // 2 for pcm in pcms])
+        return [list(self.tokens) for _ in pcms]
 
 
 @pytest.mark.asyncio

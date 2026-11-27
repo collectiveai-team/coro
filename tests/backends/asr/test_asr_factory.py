@@ -71,13 +71,19 @@ def test_dispatches_to_faster_whisper():
 
 
 def test_dispatches_to_onnx_asr():
-    """The onnx-asr provider routes to its builder with VAD options."""
-    settings = ServerSettings(backend_asr="onnx-asr", model_asr="m", asr_onnx_vad="enabled")
+    """The onnx-asr provider routes to its builder without any VAD option."""
+    settings = ServerSettings(backend_asr="onnx-asr", model_asr="m", asr_quantization="int8")
 
-    adapter = _build(settings)
-
-    assert adapter.provider == "onnx-asr"
-    assert adapter.options["vad_enabled"] is True
+    assert _build(settings) == ConfiguredASR(
+        provider="onnx-asr",
+        model="m",
+        options={
+            "device": settings.asr_device,
+            "quantization": "int8",
+            "max_concurrency": settings.asr_max_concurrency,
+            "max_queue_depth": settings.asr_max_queue_depth,
+        },
+    )
 
 
 def test_dispatches_to_onnx_parakeet_prompt():
@@ -282,26 +288,20 @@ def test_build_emits_the_ignored_setting_warning(caplog):
 
 
 # MARK: Speech Segmentation (ADR 0026)
-def test_the_parakeet_slug_builds_onnx_asr_with_vad_and_the_threshold():
-    settings = ServerSettings(_env_file=None, model_asr="parakeet-tdt-0.6b-v3")
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"model_asr": "parakeet-tdt-0.6b-v3"},
+        {"backend_asr": "onnx-asr", "model_asr": "m", "asr_onnx_vad": "enabled"},
+    ],
+)
+def test_onnx_asr_with_speech_segmentation_gets_no_vad_option(overrides):
+    settings = ServerSettings(_env_file=None, **overrides)
 
     options = _build(settings).options
 
-    assert (options["vad_enabled"], options["vad_threshold"]) == (True, 0.5)
-
-
-def test_parakeet_with_speech_segmentation_disabled_builds_onnx_asr_without_vad():
-    settings = ServerSettings(
-        _env_file=None, model_asr="parakeet-tdt-0.6b-v3", asr_speech_segmentation="disabled"
-    )
-
-    assert _build(settings).options["vad_enabled"] is False
-
-
-def test_a_raw_onnx_asr_model_builds_without_vad():
-    settings = ServerSettings(_env_file=None, backend_asr="onnx-asr", model_asr="m")
-
-    assert _build(settings).options["vad_enabled"] is False
+    assert settings.asr_speech_segmentation == "enabled"
+    assert set(options) == {"device", "quantization", "max_concurrency", "max_queue_depth"}
 
 
 def test_the_canary_builder_gets_the_speech_segmenter_it_is_given():
@@ -342,7 +342,9 @@ def test_the_alias_threshold_logs_its_own_deprecation(caplog):
         asr_onnx_vad_threshold=0.3,
     )
 
-    assert _build_logging(settings, caplog).options["vad_threshold"] == pytest.approx(0.3, abs=1e-9)
+    _build_logging(settings, caplog)
+
+    assert settings.asr_speech_segmentation_threshold == pytest.approx(0.3, abs=1e-9)
     assert "CORO_ASR_ONNX_VAD_THRESHOLD is deprecated" in caplog.text
 
 
@@ -365,7 +367,8 @@ def test_when_both_are_set_the_new_setting_wins_and_the_warning_names_both(caplo
         asr_speech_segmentation="disabled",
     )
 
-    assert _build_logging(settings, caplog).options["vad_enabled"] is False
+    _build_logging(settings, caplog)
+
     assert "CORO_ASR_ONNX_VAD and CORO_ASR_SPEECH_SEGMENTATION are both set" in caplog.text
 
 
@@ -387,3 +390,26 @@ def test_the_speech_segmentation_threshold_is_honoured_by_every_backend():
         _env_file=None, model_asr="whisper-large-v3-turbo", asr_speech_segmentation_threshold=0.4
     )
     assert warn_ignored_asr_settings(settings) == []
+
+
+# MARK: Batch decoding (#153, issue 05)
+def test_the_batch_provider_table_matches_the_adapter_classes():
+    from coro.backends.asr.factory import PROVIDER_DECODES_BATCH
+    from coro.backends.asr.faster_whisper import FasterWhisperASRAdapter
+    from coro.backends.asr.nemo import NemoASRAdapter
+    from coro.backends.asr.onnx_asr import OnnxAsrASRAdapter
+    from coro.backends.asr.onnx_canary_split import OnnxCanarySplitASRAdapter
+    from coro.backends.asr.onnx_genai import OnnxGenaiASRAdapter
+    from coro.backends.asr.onnx_parakeet_prompt import OnnxParakeetPromptASRAdapter
+
+    providers = {
+        "onnx-asr": OnnxAsrASRAdapter,
+        "onnx-genai": OnnxGenaiASRAdapter,
+        "nemo": NemoASRAdapter,
+        "onnx-parakeet-prompt": OnnxParakeetPromptASRAdapter,
+        "onnx-canary-split": OnnxCanarySplitASRAdapter,
+        "faster-whisper": FasterWhisperASRAdapter,
+    }
+
+    implemented = {name for name, cls in providers.items() if hasattr(cls, "transcribe_pcm_batch")}
+    assert implemented == PROVIDER_DECODES_BATCH

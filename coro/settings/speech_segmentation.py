@@ -23,12 +23,10 @@ ONNX_VAD_ALIASES: tuple[tuple[str, str], ...] = (
 
 @dataclass(frozen=True)
 class SpeechSegmentationResolution:
-    """The resolved Speech Segmentation and the onnx-asr VAD settings that follow from it."""
+    """The resolved Speech Segmentation setting and its threshold."""
 
     speech_segmentation: SpeechSegmentationMode
     speech_segmentation_threshold: float
-    asr_onnx_vad: OnnxVadSelector
-    asr_onnx_vad_threshold: float | None
 
 
 def resolve_speech_segmentation(
@@ -46,14 +44,8 @@ def resolve_speech_segmentation(
     ``auto`` takes the slug's default, or ``disabled`` for a raw ``model_asr``.
     On the ``onnx-asr`` backend, ``asr_onnx_vad`` and ``asr_onnx_vad_threshold``
     are aliases of ``asr_speech_segmentation`` and its threshold: each applies
-    only when the operator set it and did not set the new setting. The result
-    drives onnx-asr VAD, so ``asr_onnx_vad`` ends equal to the resolved
-    Speech Segmentation and, when it is enabled, ``asr_onnx_vad_threshold``
-    ends equal to the resolved threshold (0.5 when neither is set, onnx-asr's
-    own default). A disabled VAD keeps ``asr_onnx_vad_threshold`` as given, so
-    the ASR Fingerprint of a disabled configuration does not change.
-
-    Other backends ignore the aliases and keep ``asr_onnx_vad`` as given.
+    only when the operator set it and did not set the new setting. Other
+    backends ignore the aliases.
 
     Args:
         requested: The ``asr_speech_segmentation`` value before resolution.
@@ -73,18 +65,13 @@ def resolve_speech_segmentation(
     if onnx_asr and _alias_applies("asr_onnx_vad", explicit_fields):
         selector = asr_onnx_vad
     mode: SpeechSegmentationMode = (slug_default or "disabled") if selector == "auto" else selector
-
-    if not onnx_asr:
-        return SpeechSegmentationResolution(mode, threshold, asr_onnx_vad, asr_onnx_vad_threshold)
-
     if (
-        _alias_applies("asr_onnx_vad_threshold", explicit_fields)
+        onnx_asr
+        and _alias_applies("asr_onnx_vad_threshold", explicit_fields)
         and asr_onnx_vad_threshold is not None
     ):
         threshold = asr_onnx_vad_threshold
-    if mode == "disabled":
-        return SpeechSegmentationResolution(mode, threshold, "disabled", asr_onnx_vad_threshold)
-    return SpeechSegmentationResolution(mode, threshold, "enabled", threshold)
+    return SpeechSegmentationResolution(mode, threshold)
 
 
 def _alias_applies(alias: str, explicit_fields: frozenset[str]) -> bool:
@@ -119,11 +106,5 @@ def onnx_vad_alias_warnings(settings: ServerSettings) -> list[str]:
 
 
 def speech_segmentation_wraps_adapter(settings: ServerSettings) -> bool:
-    """Return whether the Speech Segmentation ASR Adapter wraps the backend adapter.
-
-    It does when the resolved Speech Segmentation is ``enabled``, except while
-    onnx-asr VAD is in use on the ``onnx-asr`` backend: that backend already
-    decodes Speech Spans, and the two never stack.
-    """
-    onnx_asr_vad = settings.backend_asr == "onnx-asr" and settings.asr_onnx_vad == "enabled"
-    return settings.asr_speech_segmentation == "enabled" and not onnx_asr_vad
+    """Return whether the Speech Segmentation ASR Adapter wraps the backend adapter."""
+    return settings.asr_speech_segmentation == "enabled"

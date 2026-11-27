@@ -159,14 +159,14 @@ class SleepingOnnxAsrModel:
         self.peak_concurrent = 0
         self._guard = threading.Lock()
 
-    def recognize(self, audio, **_kwargs):
+    def recognize(self, waveforms, **_kwargs):
         with self._guard:
             self.concurrent += 1
             self.peak_concurrent = max(self.peak_concurrent, self.concurrent)
         time.sleep(WORK_SECONDS)
         with self._guard:
             self.concurrent -= 1
-        return SimpleNamespace(tokens=[" hi"], timestamps=[0.0], logprobs=None)
+        return [SimpleNamespace(tokens=[" hi"], timestamps=[0.0], logprobs=None) for _ in waveforms]
 
 
 class SleepingWhisperModel:

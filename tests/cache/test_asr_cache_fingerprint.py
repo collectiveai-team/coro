@@ -47,8 +47,9 @@ def _fingerprint(**overrides) -> str:
 # MARK: Fingerprint Inputs
 def test_the_same_configuration_fingerprints_the_same():
     # The CPU runtime version is part of the key: 1.31.1 must not reuse
-    # predictions cached under 1.31.0.
-    assert _fingerprint() == "238776b10eba3de03a70c0efed18a50f"
+    # predictions cached under 1.31.0. Changed once in #153 issue 05, when the
+    # onnx-asr VAD settings left the fingerprint.
+    assert _fingerprint() == "16858ed9612ecb00d4c297009901bdf4"
 
 
 @pytest.mark.parametrize(
@@ -90,10 +91,18 @@ def test_decoder_quantization_is_a_no_op_for_a_provider_that_ignores_it():
     ) == _fingerprint(backend_asr="onnx-asr")
 
 
-def test_vad_configuration_changes_the_fingerprint():
-    baseline = _fingerprint(backend_asr="onnx-asr")
-    assert _fingerprint(backend_asr="onnx-asr", asr_onnx_vad="enabled") != baseline
-    assert _fingerprint(backend_asr="onnx-asr", asr_onnx_vad_threshold=0.7) != baseline
+def test_the_onnx_vad_alias_changes_the_fingerprint_through_speech_segmentation():
+    enabled = _fingerprint(backend_asr="onnx-asr", asr_onnx_vad="enabled")
+    assert enabled != _fingerprint(backend_asr="onnx-asr")
+    assert (
+        _fingerprint(backend_asr="onnx-asr", asr_onnx_vad="enabled", asr_onnx_vad_threshold=0.7)
+        != enabled
+    )
+
+
+def test_an_onnx_vad_alias_without_effect_does_not_change_the_fingerprint():
+    """The aliases only feed asr_speech_segmentation; a disabled one is not recorded."""
+    assert _fingerprint(asr_onnx_vad="disabled", asr_onnx_vad_threshold=0.7) == _fingerprint()
 
 
 def test_a_setting_the_provider_ignores_does_not_change_the_fingerprint():
@@ -266,38 +275,30 @@ def test_speech_segmentation_disabled_records_no_key_of_its_own():
     components = fingerprint_components(_settings(), honours_prompt=False)
     names = [name for name, _ in components.provider_settings]
 
-    assert names == ["asr_quantization", "asr_onnx_vad", "asr_onnx_vad_threshold"]
-    assert dict(components.provider_settings)["asr_onnx_vad"] == "disabled"
+    assert names == ["asr_quantization"]
 
 
-def test_parakeet_records_onnx_asr_vad_in_use_and_its_threshold():
+def test_parakeet_records_the_speech_segmentation_adapter_at_threshold_0_5():
     components = fingerprint_components(
         ServerSettings(_env_file=None, model_asr="parakeet-tdt-0.6b-v3"), honours_prompt=False
     )
     recorded = dict(components.provider_settings)
 
-    assert (recorded["asr_onnx_vad"], recorded["asr_onnx_vad_threshold"]) == ("enabled", 0.5)
-
-
-def test_parakeet_keys_match_the_explicit_onnx_asr_vad_configuration():
-    explicit = _slug_fingerprint(
-        backend_asr="onnx-asr",
-        model_asr="nemo-parakeet-tdt-0.6b-v3",
-        asr_onnx_vad="enabled",
-        asr_onnx_vad_threshold=0.5,
-    )
-    assert _slug_fingerprint(model_asr="parakeet-tdt-0.6b-v3") == explicit
+    assert "asr_onnx_vad" not in recorded
+    assert recorded["asr_speech_segmentation"] == "enabled"
+    assert recorded["asr_speech_segmentation_threshold"] == pytest.approx(0.5, abs=1e-9)
 
 
 @pytest.mark.parametrize(
     "overrides",
     [
         {"asr_onnx_vad": "enabled"},
+        {"asr_onnx_vad": "enabled", "asr_onnx_vad_threshold": 0.5},
         {"asr_speech_segmentation": "enabled"},
         {"asr_speech_segmentation": "enabled", "asr_speech_segmentation_threshold": 0.5},
     ],
 )
-def test_onnx_asr_vad_at_threshold_0_5_has_one_key_however_it_is_set(overrides):
+def test_parakeet_has_one_key_however_speech_segmentation_is_set(overrides):
     raw = {"backend_asr": "onnx-asr", "model_asr": "nemo-parakeet-tdt-0.6b-v3"}
 
     assert _slug_fingerprint(**raw, **overrides) == _slug_fingerprint(
@@ -305,9 +306,9 @@ def test_onnx_asr_vad_at_threshold_0_5_has_one_key_however_it_is_set(overrides):
     )
 
 
-def test_parakeet_keys_change_from_the_configuration_without_vad():
-    without_vad = _slug_fingerprint(backend_asr="onnx-asr", model_asr="nemo-parakeet-tdt-0.6b-v3")
-    assert _slug_fingerprint(model_asr="parakeet-tdt-0.6b-v3") != without_vad
+def test_parakeet_keys_change_from_the_configuration_without_speech_segmentation():
+    without = _slug_fingerprint(backend_asr="onnx-asr", model_asr="nemo-parakeet-tdt-0.6b-v3")
+    assert _slug_fingerprint(model_asr="parakeet-tdt-0.6b-v3") != without
 
 
 # MARK: Speech Segmentation ASR Adapter (#153, issue 04a)
@@ -344,8 +345,8 @@ def test_the_speech_segmentation_threshold_separates_window_caches():
     [
         {"model_asr": "whisper-large-v3-turbo"},
         {"model_asr": "canary-1b-v2"},
-        {"model_asr": "parakeet-tdt-0.6b-v3"},
-        {"backend_asr": "onnx-asr", "model_asr": "m", "asr_onnx_vad": "enabled"},
+        {"model_asr": "parakeet-tdt-0.6b-v3", "asr_speech_segmentation": "disabled"},
+        {"backend_asr": "onnx-asr", "model_asr": "m"},
     ],
 )
 def test_no_speech_segmentation_key_without_the_speech_segmentation_adapter(overrides):

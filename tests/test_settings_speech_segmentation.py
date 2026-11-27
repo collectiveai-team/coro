@@ -35,7 +35,6 @@ def test_a_raw_model_resolves_auto_to_disabled(backend):
     settings = _settings(backend_asr=backend, model_asr="nemo-parakeet-tdt-0.6b-v3")
 
     assert settings.asr_speech_segmentation == "disabled"
-    assert settings.asr_onnx_vad == "disabled"
 
 
 @pytest.mark.parametrize("slug", sorted(MODEL_SLUGS))
@@ -47,12 +46,6 @@ def test_an_explicit_value_overrides_the_slug_default(slug):
     settings = _settings(model_asr=slug, asr_speech_segmentation=opposite)
 
     assert settings.asr_speech_segmentation != default
-
-
-def test_explicit_disabled_turns_off_onnx_asr_vad_for_parakeet():
-    settings = _settings(model_asr="parakeet-tdt-0.6b-v3", asr_speech_segmentation="disabled")
-
-    assert settings.asr_onnx_vad == "disabled"
 
 
 def test_explicit_auto_follows_the_slug():
@@ -77,40 +70,38 @@ def test_selector_is_strict(value: str):
         _settings(asr_speech_segmentation=value)
 
 
-# MARK: onnx-asr VAD
-def test_parakeet_turns_on_onnx_asr_vad_with_the_default_threshold():
+# MARK: onnx-asr VAD aliases on Parakeet
+def test_parakeet_resolves_to_enabled_at_the_default_threshold():
     settings = _settings(model_asr="parakeet-tdt-0.6b-v3")
 
-    assert (settings.asr_onnx_vad, settings.asr_onnx_vad_threshold) == ("enabled", 0.5)
+    assert settings.asr_speech_segmentation == "enabled"
+    assert settings.asr_speech_segmentation_threshold == pytest.approx(0.5, abs=1e-9)
 
 
-def test_explicit_onnx_vad_enables_vad_for_a_raw_model_with_the_default_threshold():
+def test_explicit_onnx_vad_enables_speech_segmentation_for_a_raw_model():
     settings = _settings(backend_asr="onnx-asr", model_asr="m", asr_onnx_vad="enabled")
 
     assert settings.asr_speech_segmentation == "enabled"
-    assert (settings.asr_onnx_vad, settings.asr_onnx_vad_threshold) == ("enabled", 0.5)
 
 
 def test_explicit_onnx_vad_disables_the_parakeet_default_under_auto():
     settings = _settings(model_asr="parakeet-tdt-0.6b-v3", asr_onnx_vad="disabled")
 
-    assert (settings.asr_speech_segmentation, settings.asr_onnx_vad) == ("disabled", "disabled")
+    assert settings.asr_speech_segmentation == "disabled"
 
 
 def test_explicit_speech_segmentation_wins_over_explicit_onnx_vad():
-    settings = _settings(
-        model_asr="parakeet-tdt-0.6b-v3",
-        asr_speech_segmentation="disabled",
-        asr_onnx_vad="enabled",
-    )
+    parakeet = {"model_asr": "parakeet-tdt-0.6b-v3", "asr_speech_segmentation": "disabled"}
 
-    assert (settings.asr_speech_segmentation, settings.asr_onnx_vad) == ("disabled", "disabled")
+    with_alias = _settings(**parakeet, asr_onnx_vad="enabled")
+
+    assert _resolved(with_alias) == _resolved(_settings(**parakeet))
 
 
-def test_explicit_onnx_vad_threshold_applies_when_speech_segmentation_enables_vad():
+def test_explicit_onnx_vad_threshold_sets_the_speech_segmentation_threshold():
     settings = _settings(model_asr="parakeet-tdt-0.6b-v3", asr_onnx_vad_threshold=0.4)
 
-    assert settings.asr_onnx_vad_threshold == pytest.approx(0.4, abs=1e-9)
+    assert settings.asr_speech_segmentation_threshold == pytest.approx(0.4, abs=1e-9)
 
 
 def test_explicit_speech_segmentation_threshold_wins_over_onnx_vad_threshold():
@@ -120,23 +111,12 @@ def test_explicit_speech_segmentation_threshold_wins_over_onnx_vad_threshold():
         asr_speech_segmentation_threshold=0.6,
     )
 
-    assert settings.asr_onnx_vad_threshold == pytest.approx(0.6, abs=1e-9)
-
-
-def test_onnx_vad_is_untouched_on_a_backend_without_onnx_asr_vad():
-    settings = _settings(model_asr="whisper-large-v3-turbo", asr_speech_segmentation="enabled")
-
-    assert (settings.asr_onnx_vad, settings.asr_onnx_vad_threshold) == ("disabled", None)
+    assert settings.asr_speech_segmentation_threshold == pytest.approx(0.6, abs=1e-9)
 
 
 # MARK: Deprecated onnx-asr VAD aliases (#153, issue 04b)
 def _resolved(settings: ServerSettings) -> tuple:
-    return (
-        settings.asr_speech_segmentation,
-        settings.asr_speech_segmentation_threshold,
-        settings.asr_onnx_vad,
-        settings.asr_onnx_vad_threshold,
-    )
+    return (settings.asr_speech_segmentation, settings.asr_speech_segmentation_threshold)
 
 
 @pytest.mark.parametrize(
@@ -173,7 +153,7 @@ def test_the_new_threshold_wins_over_the_alias_threshold():
         asr_speech_segmentation_threshold=0.6,
     )
 
-    assert settings.asr_onnx_vad_threshold == pytest.approx(0.6, abs=1e-9)
+    assert settings.asr_speech_segmentation_threshold == pytest.approx(0.6, abs=1e-9)
 
 
 def test_the_aliases_read_from_env(monkeypatch):
@@ -181,7 +161,7 @@ def test_the_aliases_read_from_env(monkeypatch):
     monkeypatch.setenv("CORO_ASR_ONNX_VAD_THRESHOLD", "0.3")
     settings = _settings(backend_asr="onnx-asr", model_asr="m")
 
-    assert _resolved(settings) == ("enabled", 0.3, "enabled", 0.3)
+    assert _resolved(settings) == ("enabled", 0.3)
 
 
 def test_the_alias_flags_resolve_like_the_new_flags(monkeypatch, tmp_path):

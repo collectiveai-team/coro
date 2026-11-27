@@ -71,3 +71,13 @@ When the wrapper is added, the ASR Fingerprint records `asr_speech_segmentation`
 The ASR Fingerprint records the resolved threshold, so `CORO_ASR_ONNX_VAD=enabled` with no threshold now has the same key as `parakeet-tdt-0.6b-v3` and as `CORO_ASR_SPEECH_SEGMENTATION=enabled` on `onnx-asr`: one key for onnx-asr VAD at 0.5. The window cache entries of that one configuration, written under the `None` key, are no longer read.
 
 On `onnx-asr`, a resolved `enabled` still uses onnx-asr VAD, for Parakeet and for any other model, until issue 05.
+
+## Update: batched Speech Spans, and Parakeet on Speech Segmentation (#153, issue 05)
+
+Speech Segmentation sends the Speech Spans of a window to the adapter in batches of up to 8 when the adapter implements `transcribe_pcm_batch`. `PROVIDER_DECODES_BATCH` in `coro/backends/asr/factory.py` lists those providers, `onnx-asr` and `onnx-canary-split`, so `LazyASRAdapter` offers the batch method before the model loads. Each batch takes one admission and gets the window's prompt; the chained prompt of issue 04a applies only to adapters that decode one Speech Span per call. `onnx-canary-split` decodes a batch with one `recognize_batch` call, then aligns each Speech Span, and applies the alignment fallback and the INT8 retry, on its own.
+
+onnx-asr VAD is removed. `coro/backends/asr/onnx_asr.py` no longer calls `with_vad`, and its builder has no `vad_enabled` or `vad_threshold` parameter. On `onnx-asr`, a resolved `enabled` now adds the Speech Segmentation ASR Adapter, as on every other backend, for Parakeet and for any other model. The deprecated aliases keep setting `asr_speech_segmentation` and its threshold as described above. After validation, `asr_onnx_vad` and `asr_onnx_vad_threshold` keep the values the operator gave.
+
+The ASR Fingerprint no longer records `asr_onnx_vad` and `asr_onnx_vad_threshold`, so every `onnx-asr` key changes once. Parakeet keys record `asr_speech_segmentation`, its threshold and the `onnx-asr` version, as the other backends do with Speech Segmentation enabled.
+
+The Transcription Throughput and the dropped words of Parakeet with Speech Segmentation against onnx-asr VAD on the issue 01 telephone sets were not measured for this change.
