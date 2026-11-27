@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import sys
 import tarfile
 from math import isfinite
 from tempfile import TemporaryDirectory
 from threading import Lock
 from typing import TYPE_CHECKING, Protocol
 
+from coro.backends.asr.ctc_viterbi import check_ctc_frame_budget
 from coro.core.logger import get_logger
 from coro.core.models import TranscriptToken
 
@@ -16,6 +18,7 @@ if TYPE_CHECKING:
 
     import numpy as np
     import numpy.typing as npt
+    from nemo.collections.asr.parts.utils.rnnt_utils import Hypothesis
 
 CANARY_CTC_REVISION = "d455706339a6b32e1aa40f82c713a482a0c938e2"
 _ARCHIVE_NAME = "canary-1b-v2.nemo"
@@ -54,7 +57,20 @@ class NemoCanaryWordAligner:
         self._lock = Lock()
 
     def align(self, audio: npt.NDArray[np.float32], text: str) -> list[TranscriptToken]:
-        """Align one window; NeMo's transcribe flow mutates shared model state."""
+        """Align one window; NeMo's transcribe flow mutates shared model state.
+
+        The frame budget is the CTC model's output length for the input it
+        hears, without batch padding. For a window shorter than 1 s that input
+        includes the trailing silence of ``_right_padded``: those frames are
+        real model input that Viterbi may use, and ``_aligned_words`` already
+        rejects a word that starts after the window ends. Counting only the
+        window's own frames would reject alignments that succeed today.
+
+        Raises:
+            ValueError: The text needs more CTC frames than the window has, or
+                NeMo's word times do not cover every word of the text.
+
+        """
         from nemo.collections.asr.parts.utils.rnnt_utils import Hypothesis
         from nemo.collections.asr.parts.utils.timestamp_utils import (
             get_forced_aligned_timestamps_with_external_model,
@@ -62,19 +78,54 @@ class NemoCanaryWordAligner:
 
         hypothesis = Hypothesis(score=0.0, y_sequence=[], text=text)
         with self._lock:
+            emissions = self._emissions(_right_padded(audio))
+            check_ctc_frame_budget(_viterbi_labels(self._model, text), len(emissions.y_sequence))
             get_forced_aligned_timestamps_with_external_model(
-                # NeMo accepts waveform lists but annotates only path lists.
-                audio=[_right_padded(audio)],  # pyrefly: ignore[bad-argument-type]
+                # With has_hypotheses NeMo reads emissions, but annotates only audio.
+                audio=[emissions],  # pyrefly: ignore[bad-argument-type]
                 external_ctc_model=self._model,
                 main_model_predictions=[hypothesis],
                 batch_size=1,
                 timestamp_type="word",
+                has_hypotheses=True,
                 verbose=False,
             )
         timestamps = hypothesis.timestamp
         if not isinstance(timestamps, dict) or "word" not in timestamps:
             raise ValueError("Canary CTC alignment did not return word times")
         return _aligned_words(text, timestamps["word"], len(audio) / _SAMPLE_RATE)
+
+    def _emissions(self, audio: npt.NDArray[np.float32]) -> Hypothesis:
+        """Run the CTC model once; ``y_sequence`` holds one row of log probs per frame."""
+        hypotheses = self._model.transcribe(  # pyrefly: ignore[missing-attribute]
+            [audio],
+            return_hypotheses=True,
+            batch_size=1,
+            verbose=False,
+        )
+        # Hybrid models return (best, all) hypotheses.
+        if isinstance(hypotheses, tuple):
+            hypotheses = hypotheses[0]
+        return hypotheses[0]
+
+
+def _viterbi_labels(model: object, text: str) -> list[int]:
+    """Return the token ids NeMo's Viterbi aligns ``text`` to, without its blanks.
+
+    NeMo's ``get_utt_obj`` replaces the target with a lone blank when the text
+    has more tokens than frames; an unbounded frame count keeps the full target
+    so ``check_ctc_frame_budget`` sees it.
+    """
+    from nemo.collections.asr.parts.utils.aligner_utils import get_utt_obj
+
+    target = get_utt_obj(
+        text=" ".join(text.split()),
+        T=sys.maxsize,
+        model=model,  # pyrefly: ignore[bad-argument-type]
+        segment_separators=None,  # pyrefly: ignore[bad-argument-type]
+        word_separator=" ",
+    )
+    return target.token_ids_with_blanks[1::2]
 
 
 def _right_padded(audio: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:

@@ -30,7 +30,15 @@ def test_repeated_characters_use_distinct_frames_and_keep_original_punctuation()
 
 
 def test_unreachable_transcript_is_not_interpolated():
-    aligner = OmnilingualCanaryWordAligner(_Emissions([1]), {"a": 1, " ": 2})
+    aligner = OmnilingualCanaryWordAligner(_Emissions([1, 1]), {"a": 1, " ": 2})
 
-    with pytest.raises(ValueError, match="no complete path"):
+    with pytest.raises(ValueError, match="needs 3 frames for 2 target tokens, but the audio has 2"):
         aligner.align(np.ones(3200, dtype=np.float32), "aa")
+
+
+def test_repeated_characters_that_fill_every_frame_align():
+    aligner = OmnilingualCanaryWordAligner(_Emissions([1, 0, 1]), {"a": 1, " ": 2})
+
+    words = aligner.align(np.ones(3200, dtype=np.float32), "aa")
+
+    assert words == [TranscriptToken(0.0, 0.06, " aa")]
