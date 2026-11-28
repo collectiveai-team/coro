@@ -12,11 +12,16 @@ from typing import TYPE_CHECKING, override
 
 import numpy as np
 
+from coro.backends.asr.canary_decode_cap import (
+    decode_cap_tokens,
+    decode_greedy,
+    decoding_prefix,
+)
 from coro.backends.asr.onnx_canary_split_iobinding import WindowBinding, binding_device
 from coro.backends.asr.onnx_canary_split_language import _LANGUAGE_TOKEN_RE
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from onnx_asr.asr import Preprocessor
@@ -50,8 +55,9 @@ def _split_canary_asr_class() -> type:
 
         ``__init__`` is fully overridden (not extended) to avoid loading the
         fused decoder this class never calls -- see the module docstring.
-        Only ``_decode`` is overridden beyond that; ``_encode``, ``_decoding``,
-        preprocessing and tokenization are all inherited unmodified.
+        ``_decode`` drives the split graphs and ``_decoding`` finishes each
+        batch item on its own (``canary_decode_cap``); ``_encode``,
+        preprocessing and tokenization are inherited unmodified.
         """
 
         def __init__(
@@ -71,11 +77,10 @@ def _split_canary_asr_class() -> type:
             )
             self._xattn_kv = rt.InferenceSession(model_files["xattn_kv"], **onnx_options)
             self._decoder_step = rt.InferenceSession(model_files["decoder_step"], **onnx_options)
-            # Inherited `_decoding` (deliberately not overridden) reads
-            # `self._decoder.get_inputs()` only to shape the initial empty
-            # `decoder_mems`; `decoder_step.onnx` exposes the same `decoder_mems`
-            # input contract, so aliasing satisfies that lookup without loading
-            # the fused decoder.
+            # `_decoding` and the LID probe read `self._decoder.get_inputs()`
+            # only to shape the initial empty `decoder_mems`; `decoder_step.onnx`
+            # exposes the same `decoder_mems` input contract, so aliasing
+            # satisfies that lookup without loading the fused decoder.
             self._decoder = self._decoder_step
             self._kv_cache = threading.local()
 
@@ -114,6 +119,52 @@ def _split_canary_asr_class() -> type:
         # (which is the only caller of `_get_model_files`) -- the builder function
         # in `onnx_canary_split.py` constructs `model_files` directly against this backend's own
         # artifact directory contract instead.
+
+        def decode_cap_hits(self) -> list[bool]:
+            """Return, per item, whether the last decode on this thread hit its cap."""
+            return list(getattr(self._kv_cache, "cap_hits", ()))
+
+        @override
+        def _decoding(
+            self,
+            encoder_embeddings: np.ndarray,
+            encoder_mask: np.ndarray,
+            /,
+            **kwargs: object | None,
+        ) -> Iterator[tuple[list[int], None, np.ndarray]]:
+            # The prefix and the yielded structure are those of onnx-asr 0.11.0's
+            # NemoConformerAED._decoding; only the loop differs.
+            batch_size = encoder_embeddings.shape[0]
+            batch_tokens = decoding_prefix(self._transcribe_input, self._tokens, batch_size, kwargs)
+
+            shapes = {x.name: x.shape for x in self._decoder.get_inputs()}
+            mems_shape = shapes["decoder_mems"]
+            state = {
+                "mems": np.empty((mems_shape[0], batch_size, 0, mems_shape[3]), dtype=np.float32)
+            }
+
+            def step(tokens: np.ndarray) -> np.ndarray:
+                logits, state["mems"] = self._decode(
+                    tokens, encoder_embeddings, encoder_mask, state["mems"]
+                )
+                return logits[:, -1]
+
+            frame_seconds = self.window_step * self._subsampling_factor
+            seconds = encoder_mask.sum(axis=1) * frame_seconds
+            result = decode_greedy(
+                step,
+                batch_tokens,
+                eos_token_id=self._eos_token_id,
+                max_sequence_length=self._max_sequence_length,
+                caps=decode_cap_tokens(seconds),
+            )
+            self._kv_cache.cap_hits = result.cap_hits.tolist()
+            for tokens, logprobs in zip(result.tokens, result.logprobs, strict=True):
+                yield (
+                    [id_ for id_ in tokens if not self._vocab[id_].startswith("<|")],
+                    None,
+                    logprobs[tokens != self._eos_token_id],
+                )
 
         @override
         def _decode(

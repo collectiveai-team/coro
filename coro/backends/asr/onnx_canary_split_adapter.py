@@ -8,24 +8,29 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
 from coro.audio import SAMPLE_RATE
-from coro.backends.asr.canary_word_loops import align_reading, recover_word_loop
+from coro.backends.asr.canary_word_loops import (
+    align_reading,
+    cut_at_word_loop,
+    recover_word_loop,
+)
 from coro.backends.asr.concurrency import AdmissionController, build_admission_controller
 from coro.backends.asr.errors import AsrUnsupportedLanguageError
 from coro.backends.asr.onnx_canary_split_language import (
     _partial_prompt_lid,
     resolve_canary_language,
 )
+from coro.backends.asr.onnx_canary_split_batch import SplitCanaryAsr, decode_batch
 from coro.backends.asr.onnx_canary_split_retry import RetryCountTable, keep_reading, retry_reason
 from coro.backends.asr.subword_tokens import words_from_text
 from coro.core.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Sequence
 
     from coro.backends.asr.canary_ctc_alignment import CanaryWordAligner
     from coro.backends.asr.onnx_canary_split_retry import DecoderRetry, RetryReason
@@ -40,22 +45,6 @@ logger = get_logger(__name__)
 # Admission queue depth used when an adapter is built without explicit settings
 # (direct construction in tests and tooling); the factory always passes one.
 _DEFAULT_QUEUE_DEPTH = 32
-
-
-class SplitCanaryAsr(Protocol):
-    """The split-decode ``NemoConformerAED`` surface the adapter calls."""
-
-    language_token_ids: dict[str, int]
-
-    def recognize_batch(
-        self,
-        waveforms: npt.NDArray[np.float32],
-        waveforms_len: npt.NDArray[np.int64],
-        /,
-        **kwargs: object,
-    ) -> Iterator[object]:
-        """Recognize a waveform batch, one result per waveform."""
-        ...
 
 
 class OnnxCanarySplitASRAdapter:
@@ -93,6 +82,7 @@ class OnnxCanarySplitASRAdapter:
         )
         self._alignment_fallbacks = 0
         self._word_loop_recoveries = 0
+        self._decode_cap_hits = 0
         self._decoder_retries: RetryCountTable = {}
         self._counts_lock = threading.Lock()
 
@@ -105,6 +95,11 @@ class OnnxCanarySplitASRAdapter:
     def word_loop_recoveries_total(self) -> int:
         """Windows whose word loop exceeded the CTC frame budget and was cut."""
         return self._word_loop_recoveries
+
+    @property
+    def decode_cap_hits_total(self) -> int:
+        """Clips whose decode reached its per-item token cap and had its word loop cut."""
+        return self._decode_cap_hits
 
     @property
     def decoder_retries_total(self) -> RetryCountTable:
@@ -244,7 +239,7 @@ class OnnxCanarySplitASRAdapter:
         A failed alignment does not fail the request: the clip keeps its
         decoded words, with timings spread evenly across the clip.
         """
-        texts = _decode_texts(self._asr, audios, language)
+        texts = self._decode_texts(self._asr, audios, language)
         return [
             self._finish_clip(pcm, audio, text, language)
             for pcm, audio, text in zip(pcms, audios, texts, strict=True)
@@ -265,7 +260,7 @@ class OnnxCanarySplitASRAdapter:
             reason = retry_reason(reading.text, reading.tokens, spans, len(audio))
             if reason is not None:
                 self._count_retry(reason)
-                retried_text = _decode_texts(retry.asr, [audio], language)[0]
+                retried_text = self._decode_texts(retry.asr, [audio], language)[0]
                 retried = align_reading(self._word_aligner, audio, retried_text)
                 reading = keep_reading(reason, reading, retried)
         if reading.tokens is None and (
@@ -277,6 +272,19 @@ class OnnxCanarySplitASRAdapter:
         if reading.tokens is not None:
             return reading.tokens
         return self._spread_words(reading.text, len(audio) / SAMPLE_RATE)
+
+    def _decode_texts(
+        self, asr: SplitCanaryAsr, audios: list[npt.NDArray[np.float32]], language: str
+    ) -> list[str]:
+        """Decode the clips and cut the word loop of each clip that hit its decode cap."""
+        texts: list[str] = []
+        for text, cap_hit in decode_batch(asr, audios, language):
+            if cap_hit:
+                with self._counts_lock:
+                    self._decode_cap_hits += 1
+                text = cut_at_word_loop(text)
+            texts.append(text)
+        return texts
 
     def _spread_words(self, text: str, duration: float) -> list[TranscriptToken]:
         """Count an alignment fallback and spread the window's words across it."""
@@ -290,15 +298,3 @@ class OnnxCanarySplitASRAdapter:
     def _count_retry(self, reason: RetryReason) -> None:
         with self._counts_lock:
             self._decoder_retries[reason] = self._decoder_retries.get(reason, 0) + 1
-
-
-def _decode_texts(
-    asr: SplitCanaryAsr, audios: list[npt.NDArray[np.float32]], language: str
-) -> list[str]:
-    """Decode the clips with one ``recognize_batch`` call and return each stripped text."""
-    lengths = np.array([len(audio) for audio in audios], dtype=np.int64)
-    batch = np.zeros((len(audios), int(lengths.max())), dtype=np.float32)
-    for row, audio in enumerate(audios):
-        batch[row, : len(audio)] = audio
-    results = asr.recognize_batch(batch, lengths, language=language)
-    return [(getattr(result, "text", "") or "").strip() for result in results]

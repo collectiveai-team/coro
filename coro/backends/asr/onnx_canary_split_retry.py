@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     import onnxruntime as rt
 
     from coro.backends.asr.canary_word_loops import Reading
-    from coro.backends.asr.onnx_canary_split_adapter import SplitCanaryAsr
+    from coro.backends.asr.onnx_canary_split_batch import SplitCanaryAsr
     from coro.core.models import TranscriptToken
     from coro.core.protocols import SpeechSegmenter
     from coro.settings.selection import CanaryCudaDecoderStep

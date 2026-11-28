@@ -3,10 +3,11 @@
 A word loop is a phrase of 1 to ``MAX_LOOP_PHRASE_WORDS`` words that repeats
 ``MIN_LOOP_REPEATS`` times or more in a row. Canary decodes such loops until
 its decode step cap (``Güey,`` 159 times in a 30 s window); the text then needs
-more CTC frames than the window has, so it cannot be aligned. Only such a text
-is cut after ``KEPT_LOOP_REPEATS`` repetitions of its first loop, before word
-times are assigned; a loop that fits the frame budget is kept. Evidence: issue
-153 / 10.
+more CTC frames than the window has, so it cannot be aligned. Such a text is
+cut after ``KEPT_LOOP_REPEATS`` repetitions of its first loop, before word
+times are assigned, and so is the text of every clip whose decode reached its
+token cap (``canary_decode_cap``); any other loop that fits the frame budget
+is kept. Evidence: issue 153 / 10 and 13.
 """
 
 from __future__ import annotations

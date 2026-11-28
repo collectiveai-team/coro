@@ -5,8 +5,19 @@ the only one that calls it, and ``pyproject.toml`` pins the ``onnx-asr``
 version it was written against. The caller sets the threshold, the padding and
 the maximum Speech Span through ``SileroParameters``; the other parameters are
 onnx-asr 0.11.0's defaults (exit threshold ``threshold - 0.15``, minimum speech
-250 ms, minimum silence 100 ms). The adapter then merges consecutive Speech
-Spans across short gaps (``merge_speech_spans``).
+250 ms, minimum silence 100 ms), except the minimum speech duration, which is
+raised to ``2 * speech_pad_ms`` when the padding exceeds 125 ms
+(``min_speech_duration_ms``). The adapter then drops the invalid spans that
+remain (``valid_speech_spans``) and merges consecutive Speech Spans across
+short gaps (``merge_speech_spans``).
+
+onnx-asr 0.11.0's ``BaseVad._merge_segments`` compares the unpadded length of
+a segment with ``min_speech_duration_ms - 2 * speech_pad``. With a padding
+above 125 ms that bound is negative, and the loop's two sentinels come out as
+Speech Spans on every call, on silence too: ``(-INF, -INF)`` as
+``(0, -999999999995200)`` and ``(len, len)`` as the last ``speech_pad_ms`` of
+the audio. A bound of ``2 * speech_pad_ms`` makes it zero, so every segment
+Silero found is kept and the sentinels are not. Evidence: issue 153 / 13.
 """
 
 from __future__ import annotations
@@ -30,6 +41,9 @@ SAMPLE_RATE: Final = 16_000
 # One Silero hop (512 samples) plus its context (64) at 16 kHz. Shorter input
 # leaves Silero without a single complete frame.
 MIN_INPUT_SAMPLES: Final = 576
+ONNX_ASR_MIN_SPEECH_MS: Final = 250.0
+SPEECH_SPAN_FILTER_REVISION: Final = "1"
+"""Version of the minimum speech and ``valid_speech_spans`` rules; part of the ASR Fingerprint."""
 
 
 class _SileroVad(Protocol):
@@ -40,6 +54,27 @@ class _SileroVad(Protocol):
         sample_rate: Literal[8_000, 16_000],
         **kwargs: float,
     ) -> Iterator[Iterator[tuple[int, int]]]: ...
+
+
+def min_speech_duration_ms(speech_pad_ms: float) -> float:
+    """Return the ``min_speech_duration_ms`` that keeps onnx-asr's bound at zero or above."""
+    return max(ONNX_ASR_MIN_SPEECH_MS, 2 * speech_pad_ms)
+
+
+def valid_speech_spans(spans: Iterable[tuple[int, int]], *, samples: int) -> list[tuple[int, int]]:
+    """Clip Speech Spans to ``[0, samples]`` and drop those shorter than ``MIN_INPUT_SAMPLES``.
+
+    Silero cannot find speech in less than one frame, so a shorter span is an
+    artefact such as onnx-asr's ``(0, -999999999995200)`` sentinel; sliced, it
+    gives a clip that an ASR backend cannot transcribe (Canary decodes an
+    empty clip to a word loop up to its decode cap).
+    """
+    valid: list[tuple[int, int]] = []
+    for start, end in spans:
+        start, end = max(start, 0), min(end, samples)
+        if end - start >= MIN_INPUT_SAMPLES:
+            valid.append((start, end))
+    return valid
 
 
 def merge_speech_spans(
@@ -100,8 +135,11 @@ class SileroSpeechSegmenter:
             threshold=parameters.threshold,
             speech_pad_ms=parameters.speech_pad_ms,
             max_speech_duration_s=parameters.max_span_seconds,
+            min_speech_duration_ms=min_speech_duration_ms(parameters.speech_pad_ms),
         )
-        found = [(int(start), int(end)) for start, end in spans]
+        found = valid_speech_spans(
+            ((int(start), int(end)) for start, end in spans), samples=len(audio)
+        )
         if parameters.merge_gap_seconds <= 0:
             return found
         return merge_speech_spans(

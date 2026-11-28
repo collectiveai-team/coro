@@ -31,6 +31,7 @@ JSON body would change a contract that the bench and probes read.
 | `coro_asr_inferences_rejected_total` | counter | calls rejected with `AsrCapacityError` |
 | `coro_asr_alignment_fallbacks_total` | counter | windows whose CTC word alignment failed and got evenly spread word timings; only for ASR Adapters that align with CTC |
 | `coro_asr_word_loop_recoveries_total` | counter | windows whose decoded word loop exceeded the CTC frame budget and was cut after two repetitions before alignment (issue 153 / 10); only for `onnx-canary-split` |
+| `coro_asr_decode_cap_hits_total` | counter | clips whose Canary decode reached its token cap (32 + 20 per second of audio) and had its word loop cut before alignment (issue 153 / 13); only for `onnx-canary-split` |
 | `process_*`, `python_*` | | the library's process, platform and GC collectors |
 
 - Each app owns a `CollectorRegistry`; the library's global registry is not

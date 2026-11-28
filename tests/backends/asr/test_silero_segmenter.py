@@ -76,10 +76,18 @@ def test_defaults_to_the_onnx_asr_silero_options():
 
     SileroSpeechSegmenter(vad).speech_spans(_pcm(np.zeros(16_000)))
 
-    assert vad.options == [{"threshold": 0.5, "speech_pad_ms": 30.0, "max_speech_duration_s": 20.0}]
+    assert vad.options == [
+        {
+            "threshold": 0.5,
+            "speech_pad_ms": 30.0,
+            "max_speech_duration_s": 20.0,
+            "min_speech_duration_ms": 250.0,
+        }
+    ]
 
 
 def test_passes_the_tuned_options_to_silero():
+    """A 300 ms pad raises the minimum speech so onnx-asr's bound is zero, not negative."""
     vad = RecordingVad([])
 
     SileroSpeechSegmenter(vad, parameters=TUNED_SILERO_PARAMETERS).speech_spans(
@@ -87,7 +95,12 @@ def test_passes_the_tuned_options_to_silero():
     )
 
     assert vad.options == [
-        {"threshold": 0.35, "speech_pad_ms": 300.0, "max_speech_duration_s": 28.0}
+        {
+            "threshold": 0.35,
+            "speech_pad_ms": 300.0,
+            "max_speech_duration_s": 28.0,
+            "min_speech_duration_ms": 600.0,
+        }
     ]
 
 
@@ -106,11 +119,52 @@ def test_merges_the_silero_spans_across_gaps_up_to_the_merge_gap():
 
 
 def test_a_zero_merge_gap_keeps_the_silero_spans():
-    vad = RecordingVad([(0, 100), (100, 200), (300, 400)])
+    vad = RecordingVad([(0, 1000), (1000, 2000), (3000, 4000)])
 
     spans = SileroSpeechSegmenter(vad).speech_spans(_pcm(np.zeros(16_000)))
 
-    assert spans == [(0, 100), (100, 200), (300, 400)]
+    assert spans == [(0, 1000), (1000, 2000), (3000, 4000)]
+
+
+# MARK: invalid Silero spans (#153, issue 13)
+def test_drops_the_onnx_asr_sentinel_span():
+    """onnx-asr 0.11.0 yields its -INF sentinel as a span when the pad exceeds 125 ms."""
+    vad = RecordingVad([(0, -999_999_999_995_200), (4000, 12000)])
+
+    spans = SileroSpeechSegmenter(vad, parameters=TUNED_SILERO_PARAMETERS).speech_spans(
+        _pcm(np.zeros(16_000))
+    )
+
+    assert spans == [(4000, 12000)]
+
+
+def test_drops_reversed_and_too_short_spans():
+    vad = RecordingVad(
+        [(5000, 4000), (6000, 6000 + MIN_INPUT_SAMPLES - 1), (8000, 8000 + MIN_INPUT_SAMPLES)]
+    )
+
+    spans = SileroSpeechSegmenter(vad).speech_spans(_pcm(np.zeros(16_000)))
+
+    assert spans == [(8000, 8000 + MIN_INPUT_SAMPLES)]
+
+
+def test_clips_spans_to_the_audio():
+    vad = RecordingVad([(-300, 2000), (12000, 20_000), (16_000 - 100, 30_000)])
+
+    spans = SileroSpeechSegmenter(vad).speech_spans(_pcm(np.zeros(16_000)))
+
+    assert spans == [(0, 2000), (12000, 16_000)]
+
+
+def test_an_invalid_span_does_not_join_a_merge():
+    second = 16_000
+    vad = RecordingVad([(0, -999_999_999_995_200), (second, 2 * second), (3 * second, 4 * second)])
+
+    spans = SileroSpeechSegmenter(vad, parameters=TUNED_SILERO_PARAMETERS).speech_spans(
+        _pcm(np.zeros(5 * second))
+    )
+
+    assert spans == [(second, 4 * second)]
 
 
 # MARK: merge_speech_spans
@@ -206,6 +260,14 @@ def _with_vad_spans(vad, samples: np.ndarray) -> list[tuple[int, int]]:
         (round(segment.start * SAMPLE_RATE), round(segment.end * SAMPLE_RATE))
         for segment in segments
     ]
+
+
+@pytest.mark.real_model
+def test_pure_silence_has_no_speech_spans_with_the_tuned_parameters():
+    """The tuned 300 ms pad makes onnx-asr emit its sentinel span on silence."""
+    segmenter = build_silero_speech_segmenter(device="cpu", parameters=TUNED_SILERO_PARAMETERS)
+
+    assert segmenter.speech_spans(_pcm(np.zeros(60 * SAMPLE_RATE))) == []
 
 
 @pytest.mark.real_model

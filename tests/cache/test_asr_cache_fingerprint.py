@@ -131,6 +131,21 @@ def test_canary_fingerprints_on_every_device_include_the_word_loop_recovery_rule
 
 
 @pytest.mark.parametrize(
+    ("backend", "changes_key"),
+    [("onnx-canary-split", True), ("onnx-asr", False), ("faster-whisper", False)],
+)
+def test_the_decode_cap_rule_separates_only_canary_window_caches(backend, changes_key, monkeypatch):
+    """Per-item EOS and the decode cap change batched Canary outputs (#153, issue 13)."""
+    import coro.cache.fingerprint as fingerprint
+
+    settings = {"backend_asr": backend, "asr_device": "cpu"}
+    before = _fingerprint(**settings)
+    monkeypatch.setattr(fingerprint, "CANARY_DECODE_CAP_REVISION", "next")
+
+    assert (_fingerprint(**settings) != before) == changes_key
+
+
+@pytest.mark.parametrize(
     ("backend", "changes_key"), [("onnx-canary-split", True), ("onnx-asr", False)]
 )
 def test_alignment_model_separates_only_canary_window_caches(backend, changes_key):
@@ -407,6 +422,27 @@ def test_no_speech_segmentation_key_without_the_speech_segmentation_adapter(over
         "asr_speech_segmentation_merge_gap_seconds",
         "asr_speech_segmenter",
     }
+
+
+@pytest.mark.parametrize(
+    ("overrides", "changes_key"),
+    [
+        ({"model_asr": "parakeet-tdt-0.6b-v3"}, True),
+        ({"model_asr": "whisper-large-v3-turbo"}, True),
+        ({"model_asr": "canary-1b-v2"}, False),
+        ({"model_asr": "whisper-large-v3"}, False),
+        ({"model_asr": "parakeet-tdt-0.6b-v3", "asr_speech_segmentation": "disabled"}, False),
+    ],
+)
+def test_the_speech_span_filter_rule_separates_only_segmented_window_caches(
+    overrides, changes_key, monkeypatch
+):
+    import coro.cache.fingerprint as fingerprint
+
+    before = _slug_fingerprint(**overrides)
+    monkeypatch.setattr(fingerprint, "SPEECH_SPAN_FILTER_REVISION", "next")
+
+    assert (_slug_fingerprint(**overrides) != before) == changes_key
 
 
 def test_enabling_the_speech_segmentation_adapter_changes_the_fingerprint():

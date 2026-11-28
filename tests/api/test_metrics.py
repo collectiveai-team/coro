@@ -238,6 +238,7 @@ async def test_adapters_without_ctc_alignment_publish_no_fallback_counter():
 
     assert "coro_asr_alignment_fallbacks_total" not in _samples(response.text)
     assert "coro_asr_word_loop_recoveries_total" not in _samples(response.text)
+    assert "coro_asr_decode_cap_hits_total" not in _samples(response.text)
 
 
 class LoopRecoveringASR(RecordingASR):
@@ -263,3 +264,28 @@ async def test_word_loop_recoveries_are_counted_beneath_speech_segmentation():
     response = await _scrape(RuntimeState(asr_adapter=segmented))
 
     assert _samples(response.text)["coro_asr_word_loop_recoveries_total"] == 2
+
+
+class CapHittingASR(RecordingASR):
+    """An in-memory ASR Adapter that counts each window as a decode cap hit."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.decode_cap_hits_total = 0
+
+    async def transcribe_pcm(self, pcm, *, language=None, prompt=None):
+        """Answer as RecordingASR and count one decode cap hit."""
+        self.decode_cap_hits_total += 1
+        return await super().transcribe_pcm(pcm, language=language, prompt=prompt)
+
+
+@pytest.mark.asyncio
+async def test_decode_cap_hits_are_counted_beneath_speech_segmentation():
+    segmented = SpeechSegmentationASRAdapter(
+        CapHittingASR(), speech_segmenter=FixedSpeechSegmenter([(0, 400), (800, 1200)])
+    )
+    await segmented.transcribe_pcm(PCM)
+
+    response = await _scrape(RuntimeState(asr_adapter=segmented))
+
+    assert _samples(response.text)["coro_asr_decode_cap_hits_total"] == 2

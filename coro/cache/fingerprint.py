@@ -33,9 +33,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, assert_never
 
 from coro.backends.asr.canary_ctc_alignment import CANARY_CTC_REVISION, CTC_INPUT_PADDING
+from coro.backends.asr.canary_decode_cap import CANARY_DECODE_CAP_REVISION
 from coro.backends.asr.canary_word_loops import CANARY_WORD_LOOP_RECOVERY_REVISION
 from coro.backends.asr.omnilingual_ctc_alignment import OMNILINGUAL_CTC_REVISION
 from coro.backends.asr.onnx_canary_split_retry import CANARY_DECODER_RETRY_REVISION
+from coro.backends.asr.silero_segmenter import SPEECH_SPAN_FILTER_REVISION
 from coro.cache.language_key import normalise_language
 from coro.settings.host import host_environment
 from coro.settings.speech_segmentation import speech_segmentation_wraps_adapter
@@ -117,6 +119,7 @@ def runtime_identity(
     if provider == "onnx-canary-split":
         parts.extend(_alignment_identity(alignment_model))
         parts.append(f"word-loop-recovery r{CANARY_WORD_LOOP_RECOVERY_REVISION}")
+        parts.append(f"decode-cap r{CANARY_DECODE_CAP_REVISION}")
     return ", ".join(parts) if parts else f"{provider} unknown"
 
 
@@ -301,6 +304,7 @@ def _speech_segmentation_identity(
         ("asr_speech_segmentation_max_span_seconds", parameters.max_span_seconds),
         ("asr_speech_segmentation_merge_gap_seconds", parameters.merge_gap_seconds),
         ("asr_speech_segmenter", f"silero onnx-asr {_module_version('onnx-asr')}"),
+        ("asr_speech_span_filter", f"r{SPEECH_SPAN_FILTER_REVISION}"),
     )
 
 
