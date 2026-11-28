@@ -91,7 +91,7 @@ MODEL_SLUGS: dict[str, _SlugConfig] = {
         "model_asr": "collectiveai/canary-1b-v2-onnx-split-int8",
         "asr_quantization": "static_qdq_v4_pct_excl",
         "asr_decoder_quantization": "dynamic_v1_quint8",
-        "asr_speech_segmentation": "disabled",
+        "asr_speech_segmentation": "enabled",
         "silero_parameters": TUNED_SILERO_PARAMETERS,
     },
     "parakeet-tdt-0.6b-v3": {

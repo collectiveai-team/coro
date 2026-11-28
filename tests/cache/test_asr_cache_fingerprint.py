@@ -275,7 +275,12 @@ def _slug_fingerprint(**overrides) -> str:
 
 
 @pytest.mark.parametrize(
-    "overrides", [{"model_asr": "parakeet-tdt-0.6b-v3"}, {"model_asr": "whisper-large-v3-turbo"}]
+    "overrides",
+    [
+        {"model_asr": "canary-1b-v2"},
+        {"model_asr": "parakeet-tdt-0.6b-v3"},
+        {"model_asr": "whisper-large-v3-turbo"},
+    ],
 )
 def test_an_enabled_slug_default_matches_its_explicit_speech_segmentation(overrides):
     assert _slug_fingerprint(**overrides) == _slug_fingerprint(
@@ -287,7 +292,7 @@ def test_an_enabled_slug_default_matches_its_explicit_speech_segmentation(overri
     ("overrides", "raw"),
     [
         (
-            {},
+            {"model_asr": "canary-1b-v2", "asr_speech_segmentation": "disabled"},
             {
                 "backend_asr": "onnx-canary-split",
                 "model_asr": "collectiveai/canary-1b-v2-onnx-split-int8",
@@ -302,7 +307,7 @@ def test_an_enabled_slug_default_matches_its_explicit_speech_segmentation(overri
     ],
 )
 def test_a_disabled_slug_keeps_the_fingerprint_of_its_raw_configuration(overrides, raw):
-    """The canary-1b-v2 default key returns to the one it had before issue 06b."""
+    """canary-1b-v2 without Speech Segmentation keeps the key it had before issue 06b."""
     assert _slug_fingerprint(**overrides) == _slug_fingerprint(**raw)
 
 
@@ -403,7 +408,7 @@ def test_the_speech_segmentation_threshold_separates_window_caches():
     "overrides",
     [
         {"model_asr": "whisper-large-v3"},
-        {"model_asr": "canary-1b-v2"},
+        {"model_asr": "canary-1b-v2", "asr_speech_segmentation": "disabled"},
         {"model_asr": "parakeet-tdt-0.6b-v3", "asr_speech_segmentation": "disabled"},
         {"backend_asr": "onnx-asr", "model_asr": "m"},
     ],
@@ -429,7 +434,8 @@ def test_no_speech_segmentation_key_without_the_speech_segmentation_adapter(over
     [
         ({"model_asr": "parakeet-tdt-0.6b-v3"}, True),
         ({"model_asr": "whisper-large-v3-turbo"}, True),
-        ({"model_asr": "canary-1b-v2"}, False),
+        ({"model_asr": "canary-1b-v2"}, True),
+        ({"model_asr": "canary-1b-v2", "asr_speech_segmentation": "disabled"}, False),
         ({"model_asr": "whisper-large-v3"}, False),
         ({"model_asr": "parakeet-tdt-0.6b-v3", "asr_speech_segmentation": "disabled"}, False),
     ],
@@ -447,5 +453,5 @@ def test_the_speech_span_filter_rule_separates_only_segmented_window_caches(
 
 def test_enabling_the_speech_segmentation_adapter_changes_the_fingerprint():
     assert _slug_fingerprint(
-        model_asr="canary-1b-v2", asr_speech_segmentation="enabled"
-    ) != _slug_fingerprint(model_asr="canary-1b-v2")
+        model_asr="whisper-large-v3", asr_speech_segmentation="enabled"
+    ) != _slug_fingerprint(model_asr="whisper-large-v3")

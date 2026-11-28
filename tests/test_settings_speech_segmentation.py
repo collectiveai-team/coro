@@ -26,7 +26,7 @@ def test_auto_follows_the_model_slug(slug):
 @pytest.mark.parametrize(
     ("slug", "expected"),
     [
-        ("canary-1b-v2", "disabled"),
+        ("canary-1b-v2", "enabled"),
         ("parakeet-tdt-0.6b-v3", "enabled"),
         ("whisper-large-v3-turbo", "enabled"),
         ("whisper-large-v3", "disabled"),
@@ -50,8 +50,8 @@ def test_the_tuned_parameters_are_those_of_variant_a():
     )
 
 
-def test_the_default_configuration_resolves_to_disabled():
-    assert _settings().asr_speech_segmentation == "disabled"
+def test_the_default_configuration_resolves_to_enabled():
+    assert _settings().asr_speech_segmentation == "enabled"
 
 
 @pytest.mark.parametrize("backend", ["onnx-asr", "faster-whisper", "onnx-canary-split"])

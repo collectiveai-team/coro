@@ -27,12 +27,12 @@ Under `auto`, the Model Slug decides. Each entry of `MODEL_SLUGS` (`coro/setting
 
 | Slug | Default | Silero parameters |
 | --- | --- | --- |
-| `canary-1b-v2` | `disabled` (`enabled` from issue 06b until the AMI update) | tuned |
+| `canary-1b-v2` | `enabled` (`enabled` from issue 06b, `disabled` from the AMI update until the span and decode fixes) | tuned |
 | `parakeet-tdt-0.6b-v3` | `enabled` | tuned |
 | `whisper-large-v3-turbo` | `enabled` (was `disabled` until issue 06b) | tuned |
 | `whisper-large-v3` | `disabled` | tuned |
 
-The sections "Update: defaults for Canary and Whisper" and "Update: Silero parameters for meetings, and defaults after AMI" below record the changes. The tuned Silero parameters are threshold 0.35, padding 300 ms, maximum Speech Span 28 s and merge gap 2 s.
+The sections "Update: defaults for Canary and Whisper", "Update: Silero parameters for meetings, and defaults after AMI" and "Update: Canary on Speech Segmentation after the span and decode fixes" below record the changes. The tuned Silero parameters are threshold 0.35, padding 300 ms, maximum Speech Span 28 s and merge gap 2 s.
 
 A raw `model_asr` resolves `auto` to `disabled`. `ServerSettings.resolve_model_slug` resolves the value next to the slug, because the slug is replaced by the model id after validation. After validation the field holds `enabled` or `disabled`, never `auto`.
 
@@ -146,3 +146,21 @@ Variant B is rejected: it decoded again 5 of 133 FLEURS windows for Parakeet, 1 
 The default slug, `canary-1b-v2`, again runs without Speech Segmentation, and its ASR Fingerprint returns to the key it had before issue 06b.
 
 When the Speech Segmentation ASR Adapter wraps the backend, the ASR Fingerprint records every Silero parameter: `asr_speech_segmentation_threshold`, `asr_speech_segmentation_speech_pad_ms`, `asr_speech_segmentation_max_span_seconds` and `asr_speech_segmentation_merge_gap_seconds`, next to `asr_speech_segmentation` and the `onnx-asr` version. Speech Spans found with tuned and with default parameters never share a key. The keys of Parakeet and Whisper turbo with Speech Segmentation change once. Configurations with Speech Segmentation disabled keep their keys.
+
+## Update: Canary on Speech Segmentation after the span and decode fixes (#153)
+
+Commit `76a468a` drops invalid Silero Speech Spans and caps the Canary decode length per item. With those fixes, variant A was measured for Canary on both telephone sets, on GPU, on the development machine of the previous section (run3 of `.scratch/issue-153-speech-segmentation/evidence.md`). WER / dropped words / Transcription Throughput (RTFx), without Speech Segmentation → with the tuned parameters:
+
+| Model | FLEURS | AMI |
+| --- | --- | --- |
+| canary | 0.109 / 318 / 18 → 0.067 / 0 / 27 | 0.275 / 450 / 26 → 0.278 / 484 / 15 |
+| parakeet | A: 0.081 / 58 | A: 0.199 / 539 |
+| whisper-turbo | A: 0.060 / 8 | A: 0.273 / 469 |
+
+Parakeet and Whisper turbo in run3 match their variant A rows of the previous section, so the fixes did not change their transcripts.
+
+`canary-1b-v2` now defaults to `enabled` with the tuned parameters. This replaces the `disabled` decision for Canary in the previous section. FLEURS WER goes from 0.109 to 0.067 and dropped words from 318 to 0. AMI WER goes from 0.275 to 0.278, 0.003 above the run without Speech Segmentation, within the 0.005 of the issue 06b rule. AMI Transcription Throughput goes from 26 to 15, and FLEURS from 18 to 27.
+
+The absolute limit of the issue 06b rule, dropped words at most 0.5%, cannot hold on AMI for any slug: without Speech Segmentation the slugs already drop 4.2% to 4.7% of the AMI reference words, because the references contain overlapping speech. On AMI the dropped words are compared with the same slug without Speech Segmentation: 450 → 484 for Canary.
+
+The default slug, `canary-1b-v2`, runs Speech Segmentation again, and its default ASR Fingerprint equals that of the explicit configuration `CORO_ASR_SPEECH_SEGMENTATION=enabled`. A deployment that needs the previous Transcription Throughput or keys sets `CORO_ASR_SPEECH_SEGMENTATION=disabled`.
