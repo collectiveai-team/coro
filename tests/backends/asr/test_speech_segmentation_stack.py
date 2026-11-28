@@ -6,6 +6,8 @@ no model loads.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from starlette.testclient import TestClient
 
@@ -18,6 +20,7 @@ from coro.backends.asr.speech_segmentation import SpeechSegmentationASRAdapter
 from coro.cache.adapter import CachingASRAdapter
 from coro.core.models import TranscriptToken
 from coro.settings import ServerSettings
+from coro.settings.selection import TUNED_SILERO_PARAMETERS, SileroParameters
 from support.adapters import RecordingASR
 from support.speech_segmenter import FixedSpeechSegmenter
 
@@ -39,13 +42,13 @@ class CanaryLikeASR(RecordingASR):
 
 
 @pytest.fixture
-def segmenters(monkeypatch) -> list[tuple[str, float, FixedSpeechSegmenter]]:
+def segmenters(monkeypatch) -> list[tuple[str, SileroParameters, FixedSpeechSegmenter]]:
     """Serve the Silero builder in-memory Speech Segmenters, keeping how each was built."""
-    built: list[tuple[str, float, FixedSpeechSegmenter]] = []
+    built: list[tuple[str, SileroParameters, FixedSpeechSegmenter]] = []
 
-    def build(device: str = "auto", *, threshold: float = 0.5) -> FixedSpeechSegmenter:
+    def build(device: str = "auto", *, parameters: SileroParameters) -> FixedSpeechSegmenter:
         segmenter = FixedSpeechSegmenter([(0, 8000)])
-        built.append((device, threshold, segmenter))
+        built.append((device, parameters, segmenter))
         return segmenter
 
     monkeypatch.setattr(silero_segmenter, "build_silero_speech_segmenter", build)
@@ -91,7 +94,8 @@ def test_silero_runs_on_cpu_with_the_configured_threshold(tmp_path, segmenters, 
 
     build_asr_adapter_stack(settings)
 
-    assert [(device, threshold) for device, threshold, _ in segmenters] == [("cpu", 0.3)]
+    expected = replace(TUNED_SILERO_PARAMETERS, threshold=0.3)
+    assert [(device, parameters) for device, parameters, _ in segmenters] == [("cpu", expected)]
 
 
 def test_the_backend_builder_gets_the_same_speech_segmenter(tmp_path, segmenters, backend):
@@ -131,7 +135,9 @@ def test_parakeet_and_the_onnx_vad_alias_get_the_speech_segmentation_wrapper(
     stack = build_asr_adapter_stack(_settings(tmp_path, **overrides))
 
     assert isinstance(stack, SpeechSegmentationASRAdapter)
-    assert [(device, threshold) for device, threshold, _ in segmenters] == [("cpu", 0.5)]
+    assert [(device, parameters) for device, parameters, _ in segmenters] == [
+        ("cpu", TUNED_SILERO_PARAMETERS)
+    ]
 
 
 @pytest.mark.parametrize(

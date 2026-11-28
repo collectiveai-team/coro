@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from pydantic import ValidationError
 
 from coro.settings import MODEL_SLUGS, ServerSettings
 from coro.settings.cli import build_settings_from_cli
+from coro.settings.selection import TUNED_SILERO_PARAMETERS, SileroParameters
 
 
 def _settings(**overrides) -> ServerSettings:
@@ -23,19 +26,56 @@ def test_auto_follows_the_model_slug(slug):
 @pytest.mark.parametrize(
     ("slug", "expected"),
     [
-        ("canary-1b-v2", "enabled"),
+        ("canary-1b-v2", "disabled"),
         ("parakeet-tdt-0.6b-v3", "enabled"),
         ("whisper-large-v3-turbo", "enabled"),
         ("whisper-large-v3", "disabled"),
     ],
 )
 def test_each_slug_resolves_to_its_decided_default(slug, expected):
-    """The per-slug defaults of ADR 0026 (#153, issue 06b)."""
-    assert _settings(model_asr=slug).asr_speech_segmentation == expected
+    """The per-slug defaults of ADR 0026 (#153, AMI update)."""
+    settings = _settings(model_asr=slug)
+
+    assert settings.asr_speech_segmentation == expected
+    assert settings.silero_parameters == TUNED_SILERO_PARAMETERS
+    assert settings.asr_speech_segmentation_threshold == pytest.approx(0.35, abs=1e-9)
 
 
-def test_the_default_configuration_resolves_to_enabled():
-    assert _settings().asr_speech_segmentation == "enabled"
+def test_the_tuned_parameters_are_those_of_variant_a():
+    assert (
+        SileroParameters(
+            threshold=0.35, speech_pad_ms=300.0, max_span_seconds=28.0, merge_gap_seconds=2.0
+        )
+        == TUNED_SILERO_PARAMETERS
+    )
+
+
+def test_the_default_configuration_resolves_to_disabled():
+    assert _settings().asr_speech_segmentation == "disabled"
+
+
+@pytest.mark.parametrize("backend", ["onnx-asr", "faster-whisper", "onnx-canary-split"])
+def test_a_raw_model_with_speech_segmentation_gets_the_tuned_parameters(backend):
+    settings = _settings(backend_asr=backend, model_asr="m", asr_speech_segmentation="enabled")
+
+    assert settings.silero_parameters == TUNED_SILERO_PARAMETERS
+
+
+@pytest.mark.parametrize("slug", sorted(MODEL_SLUGS))
+def test_an_explicit_threshold_overrides_only_the_slug_threshold(slug):
+    settings = _settings(model_asr=slug, asr_speech_segmentation_threshold=0.5)
+
+    assert settings.silero_parameters == replace(TUNED_SILERO_PARAMETERS, threshold=0.5)
+    assert settings.asr_speech_segmentation_threshold == pytest.approx(0.5, abs=1e-9)
+
+
+def test_an_explicit_threshold_from_env_overrides_the_slug_threshold(monkeypatch):
+    monkeypatch.setenv("CORO_ASR_SPEECH_SEGMENTATION_THRESHOLD", "0.6")
+
+    settings = _settings(model_asr="parakeet-tdt-0.6b-v3")
+
+    assert settings.silero_parameters.threshold == pytest.approx(0.6, abs=1e-9)
+    assert settings.silero_parameters.speech_pad_ms == pytest.approx(300.0, abs=1e-9)
 
 
 @pytest.mark.parametrize("backend", ["onnx-asr", "faster-whisper", "onnx-canary-split"])
@@ -79,11 +119,11 @@ def test_selector_is_strict(value: str):
 
 
 # MARK: onnx-asr VAD aliases on Parakeet
-def test_parakeet_resolves_to_enabled_at_the_default_threshold():
+def test_parakeet_resolves_to_enabled_at_its_slug_threshold():
     settings = _settings(model_asr="parakeet-tdt-0.6b-v3")
 
     assert settings.asr_speech_segmentation == "enabled"
-    assert settings.asr_speech_segmentation_threshold == pytest.approx(0.5, abs=1e-9)
+    assert settings.asr_speech_segmentation_threshold == pytest.approx(0.35, abs=1e-9)
 
 
 def test_explicit_onnx_vad_enables_speech_segmentation_for_a_raw_model():
@@ -156,7 +196,7 @@ def test_the_alias_does_not_turn_speech_segmentation_on_for_other_backends(overr
     settings = _settings(**overrides, asr_onnx_vad="enabled", asr_onnx_vad_threshold=0.3)
 
     assert settings.asr_speech_segmentation == "disabled"
-    assert settings.asr_speech_segmentation_threshold == pytest.approx(0.5, abs=1e-9)
+    assert settings.asr_speech_segmentation_threshold == pytest.approx(0.35, abs=1e-9)
 
 
 def test_the_new_threshold_wins_over_the_alias_threshold():

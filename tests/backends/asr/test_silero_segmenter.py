@@ -16,7 +16,9 @@ from coro.backends.asr.silero_segmenter import (
     SAMPLE_RATE,
     SileroSpeechSegmenter,
     build_silero_speech_segmenter,
+    merge_speech_spans,
 )
+from coro.settings.selection import TUNED_SILERO_PARAMETERS, SileroParameters
 
 
 class RecordingVad:
@@ -69,13 +71,72 @@ def test_feeds_silero_one_normalised_float_waveform():
     np.testing.assert_array_equal(waveforms[0, :2], [0.5, -1.0])
 
 
-@pytest.mark.parametrize(("options", "expected"), [({}, 0.5), ({"threshold": 0.3}, 0.3)])
-def test_passes_the_threshold_to_silero(options, expected):
+def test_defaults_to_the_onnx_asr_silero_options():
     vad = RecordingVad([])
 
-    SileroSpeechSegmenter(vad, **options).speech_spans(_pcm(np.zeros(16_000)))
+    SileroSpeechSegmenter(vad).speech_spans(_pcm(np.zeros(16_000)))
 
-    assert vad.options == [{"threshold": expected}]
+    assert vad.options == [{"threshold": 0.5, "speech_pad_ms": 30.0, "max_speech_duration_s": 20.0}]
+
+
+def test_passes_the_tuned_options_to_silero():
+    vad = RecordingVad([])
+
+    SileroSpeechSegmenter(vad, parameters=TUNED_SILERO_PARAMETERS).speech_spans(
+        _pcm(np.zeros(16_000))
+    )
+
+    assert vad.options == [
+        {"threshold": 0.35, "speech_pad_ms": 300.0, "max_speech_duration_s": 28.0}
+    ]
+
+
+def test_merges_the_silero_spans_across_gaps_up_to_the_merge_gap():
+    second = 16_000
+    vad = RecordingVad([(0, second), (3 * second, 4 * second), (7 * second, 8 * second)])
+    parameters = SileroParameters(
+        threshold=0.5, speech_pad_ms=30.0, max_span_seconds=28.0, merge_gap_seconds=2.0
+    )
+
+    spans = SileroSpeechSegmenter(vad, parameters=parameters).speech_spans(
+        _pcm(np.zeros(9 * second))
+    )
+
+    assert spans == [(0, 4 * second), (7 * second, 8 * second)]
+
+
+def test_a_zero_merge_gap_keeps_the_silero_spans():
+    vad = RecordingVad([(0, 100), (100, 200), (300, 400)])
+
+    spans = SileroSpeechSegmenter(vad).speech_spans(_pcm(np.zeros(16_000)))
+
+    assert spans == [(0, 100), (100, 200), (300, 400)]
+
+
+# MARK: merge_speech_spans
+def test_a_gap_equal_to_the_limit_merges():
+    spans = merge_speech_spans([(0, 10), (30, 40)], max_gap_samples=20, max_span_samples=100)
+
+    assert spans == [(0, 40)]
+
+
+def test_a_gap_just_above_the_limit_does_not_merge():
+    spans = merge_speech_spans([(0, 10), (31, 40)], max_gap_samples=20, max_span_samples=100)
+
+    assert spans == [(0, 10), (31, 40)]
+
+
+def test_a_merge_never_exceeds_the_maximum_span_length():
+    spans = merge_speech_spans(
+        [(0, 40), (50, 100), (110, 150), (160, 170)], max_gap_samples=20, max_span_samples=100
+    )
+
+    assert spans == [(0, 100), (110, 170)]
+    assert all(end - start <= 100 for start, end in spans)
+
+
+def test_merging_no_spans_returns_none():
+    assert merge_speech_spans([], max_gap_samples=20, max_span_samples=100) == []
 
 
 class FakeOnnxAsr:
@@ -108,6 +169,12 @@ def test_builder_loads_silero_with_tuned_options_and_device_providers(fake_onnx_
         kwargs["sess_options"].get_session_config_entry("session.intra_op.spin_duration_us")
         == SPIN_DURATION_US
     )
+
+
+def test_builder_gives_the_segmenter_the_parameters(fake_onnx_asr):
+    segmenter = build_silero_speech_segmenter(device="cpu", parameters=TUNED_SILERO_PARAMETERS)
+
+    assert segmenter.parameters == TUNED_SILERO_PARAMETERS
 
 
 class RecordingAsr:

@@ -8,6 +8,7 @@ import pytest
 
 from coro.audio import BYTES_PER_SAMPLE
 from coro.backends.asr import silero_segmenter
+from coro.settings.selection import SileroParameters
 
 
 class FixedSpeechSegmenter:
@@ -32,7 +33,7 @@ def serve_whole_input_speech_segmenter(monkeypatch: pytest.MonkeyPatch) -> Fixed
     """
     segmenter = FixedSpeechSegmenter([(0, sys.maxsize)])
 
-    def build(device: str = "auto", *, threshold: float = 0.5) -> FixedSpeechSegmenter:
+    def build(device: str = "auto", *, parameters: SileroParameters) -> FixedSpeechSegmenter:
         return segmenter
 
     monkeypatch.setattr(silero_segmenter, "build_silero_speech_segmenter", build)

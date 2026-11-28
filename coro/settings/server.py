@@ -12,9 +12,9 @@ from coro.settings.selection import (
     DEFAULT_CANARY_ALIGNMENT_MODEL,
     DEFAULT_CANARY_CUDA_DECODER_STEP,
     DEFAULT_MODEL_SLUG,
-    DEFAULT_SPEECH_SEGMENTATION_THRESHOLD,
     FP32_QUANTIZATION_SENTINEL,
     MODEL_SLUGS,
+    TUNED_SILERO_PARAMETERS,
     ASRBackendProvider,
     ASRDevice,
     CanaryAlignmentModel,
@@ -24,6 +24,7 @@ from coro.settings.selection import (
     DiarizationLatencyTier,
     OnnxVadSelector,
     PipelineSelector,
+    SileroParameters,
     SpeechSegmentationSelector,
 )
 from coro.settings.cache import ASRCacheSettings
@@ -127,15 +128,17 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
     asr_speech_segmentation: SpeechSegmentationSelector = Field(
         default="auto",
         description="Speech Segmentation: decode only the speech of each ASR Windowing "
-        "window. 'auto' follows the Model Slug (enabled for parakeet-tdt-0.6b-v3, "
-        "disabled for the other slugs and for a raw model_asr). Applies to every "
-        "backend. "
+        "window. 'auto' follows the Model Slug (enabled for parakeet-tdt-0.6b-v3 and "
+        "whisper-large-v3-turbo, disabled for the other slugs and for a raw "
+        "model_asr). Applies to every backend. "
         "Holds the resolved value, never 'auto', after validation. "
         "See ADR 0026.",
     )
     asr_speech_segmentation_threshold: float = Field(
-        default=DEFAULT_SPEECH_SEGMENTATION_THRESHOLD,
-        description="Silero speech probability threshold for Speech Segmentation.",
+        default=TUNED_SILERO_PARAMETERS.threshold,
+        description="Silero speech probability threshold for Speech Segmentation. When "
+        "not set, the Model Slug's threshold applies (0.35 for every slug and for a raw "
+        "model_asr). Holds the resolved value after validation.",
     )
     asr_onnx_vad: OnnxVadSelector = Field(
         default="disabled",
@@ -259,6 +262,7 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
     # slug-filled value to the operator. Never read before that validator
     # has run (every successful construction runs it).
     _explicit_fields: frozenset[str] = PrivateAttr(default=frozenset())
+    _silero_parameters: SileroParameters = PrivateAttr(default=TUNED_SILERO_PARAMETERS)
 
     # Derived Defaults ------------------------------------------------------
     @model_validator(mode="after")
@@ -309,6 +313,7 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
             requested=self.asr_speech_segmentation,
             threshold=self.asr_speech_segmentation_threshold,
             slug_default=slug["asr_speech_segmentation"] if slug is not None else None,
+            slug_parameters=slug["silero_parameters"] if slug is not None else None,
             backend_asr=self.backend_asr,
             asr_onnx_vad=self.asr_onnx_vad,
             asr_onnx_vad_threshold=self.asr_onnx_vad_threshold,
@@ -316,7 +321,13 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
         )
         self.asr_speech_segmentation = resolution.speech_segmentation
         self.asr_speech_segmentation_threshold = resolution.speech_segmentation_threshold
+        self._silero_parameters = resolution.silero_parameters
         return self
+
+    @property
+    def silero_parameters(self) -> SileroParameters:
+        """The Silero parameters of Speech Segmentation, from the slug and the threshold."""
+        return self._silero_parameters
 
     @model_validator(mode="after")
     def default_enabled_diarization_model(self) -> ServerSettings:

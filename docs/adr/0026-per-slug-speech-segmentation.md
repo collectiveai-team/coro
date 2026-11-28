@@ -25,14 +25,14 @@ onnx-asr VAD (`model.with_vad()` in `coro/backends/asr/onnx_asr.py`) was off by 
 
 Under `auto`, the Model Slug decides. Each entry of `MODEL_SLUGS` (`coro/settings/selection.py`, ADR 0020) has an `asr_speech_segmentation` value:
 
-| Slug | Default |
-| --- | --- |
-| `canary-1b-v2` | `enabled` (was `disabled` until issue 06b) |
-| `parakeet-tdt-0.6b-v3` | `enabled` |
-| `whisper-large-v3-turbo` | `enabled` (was `disabled` until issue 06b) |
-| `whisper-large-v3` | `disabled` |
+| Slug | Default | Silero parameters |
+| --- | --- | --- |
+| `canary-1b-v2` | `disabled` (`enabled` from issue 06b until the AMI update) | tuned |
+| `parakeet-tdt-0.6b-v3` | `enabled` | tuned |
+| `whisper-large-v3-turbo` | `enabled` (was `disabled` until issue 06b) | tuned |
+| `whisper-large-v3` | `disabled` | tuned |
 
-The section "Update: defaults for Canary and Whisper" below records the change.
+The sections "Update: defaults for Canary and Whisper" and "Update: Silero parameters for meetings, and defaults after AMI" below record the changes. The tuned Silero parameters are threshold 0.35, padding 300 ms, maximum Speech Span 28 s and merge gap 2 s.
 
 A raw `model_asr` resolves `auto` to `disabled`. `ServerSettings.resolve_model_slug` resolves the value next to the slug, because the slug is replaced by the model id after validation. After validation the field holds `enabled` or `disabled`, never `auto`.
 
@@ -108,3 +108,41 @@ The decision per slug:
 Not measured: the VoxPopuli continuous-speech set and the second telephone set of issue 01, Whisper with the chained prompt of issue 04a, and the alternative of re-decoding a window with Speech Segmentation only when it returns under 1 word per second. The rule asks for both telephone sets; the decision applies it to the FLEURS set alone.
 
 The ASR Fingerprint of `canary-1b-v2` and `whisper-large-v3-turbo` changes once: their default keys now equal those of the explicit configuration `CORO_ASR_SPEECH_SEGMENTATION=enabled`. A deployment that needs the previous decode time or keys sets `CORO_ASR_SPEECH_SEGMENTATION=disabled`.
+
+## Update: Silero parameters for meetings, and defaults after AMI (#153)
+
+On 8 AMI English meetings of 600 s (10319 reference words), Silero at onnx-asr's defaults (threshold 0.5, padding 30 ms, minimum silence 100 ms, maximum Speech Span 20 s) cut each 30 s window into a median of 10 Speech Spans of 1.3 s and left 19.9% of the reference speech outside its Speech Spans. On the FLEURS long-form set the median was 7 Speech Spans of 2.7 s. With those parameters Speech Segmentation raised the AMI WER of every slug measured, for example Parakeet on telephone audio from 0.199 to 0.235.
+
+Silero parameters are now configurable. `SileroParameters` in `coro/settings/selection.py` holds the threshold, the padding, the maximum Speech Span and the merge gap; `coro/backends/asr/silero_segmenter.py` passes the first three to onnx-asr's `segment_batch` and then merges consecutive Speech Spans separated by at most the merge gap, as long as the merged Speech Span is no longer than the maximum Speech Span. onnx-asr's minimum silence (100 ms) and minimum speech (250 ms) are unchanged.
+
+The tuned parameters, variant A of the evidence, are threshold 0.35, padding 300 ms, maximum Speech Span 28 s and merge gap 2 s. They leave 2.8% of the AMI reference speech outside Speech Spans, against 19.9%. Each entry of `MODEL_SLUGS` has a `silero_parameters` value; every slug uses the tuned parameters, so an operator who enables Speech Segmentation on a slug that defaults to `disabled` gets them too. A raw `model_asr` with Speech Segmentation enabled also uses the tuned parameters, because they gave a lower WER than onnx-asr's defaults on both corpora for Parakeet and Whisper turbo. `CORO_ASR_SPEECH_SEGMENTATION_THRESHOLD`, when set, replaces the threshold of the slug and keeps its other parameters; when it is not set, the slug's threshold applies, and the setting holds that value after validation. This replaces the threshold default of 0.5 in the Decision.
+
+Telephone audio, WER / dropped words / Transcription Throughput (RTFx), on one development machine with an RTX 3070 Laptop GPU. AMI: 8 clips, 10319 words, English. FLEURS long-form: 6 items, 7243 words, Spanish. "seg" is Speech Segmentation with onnx-asr's Silero defaults, "A" with the tuned parameters, "B" decodes the whole window and decodes it again with Speech Segmentation only when it returns under 1 word per second of Speech Span time. `.scratch/issue-153-speech-segmentation/evidence.md` records the runs.
+
+| Model | Mode | FLEURS | AMI |
+| --- | --- | --- | --- |
+| parakeet | no Speech Segmentation | 0.201 / 513 / 133 | 0.199 / 439 / 132 |
+| parakeet | seg | 0.087 / 0 / 66 | 0.235 / 612 / 65 |
+| parakeet | A | 0.081 / 58 / 74 | 0.199 / 539 / 43 |
+| parakeet | B | 0.168 / 349 / 84 | 0.199 / 439 / 57 |
+| canary | no Speech Segmentation | 0.109 / 318 / 18 | 0.275 / 450 / 26 |
+| canary | seg | 0.079 / 0 / 26 | 0.303 / 526 / 22 |
+| canary | A | not run | first clip took 2691 s, run stopped |
+| canary | B | 0.104 / 273 / 17 | 0.275 / 450 / 24 |
+| whisper-turbo | no Speech Segmentation | 0.071 / 73 / 31 | 0.262 / 481 / 25 |
+| whisper-turbo | seg | 0.078 / 0 / 10 | 0.310 / 460 / 6 |
+| whisper-turbo | A | 0.060 / 8 / 22 | 0.271 / 469 / 23 |
+| whisper-turbo | B | 0.071 / 73 / 28 | 0.277 / 481 / 23 |
+
+The decision per slug:
+
+- `parakeet-tdt-0.6b-v3`: `enabled` with the tuned parameters. FLEURS WER goes from 0.201 to 0.081 and AMI WER stays at 0.199. Transcription Throughput goes from 133 to 74 on FLEURS and from 132 to 43 on AMI.
+- `whisper-large-v3-turbo`: `enabled` with the tuned parameters. FLEURS WER goes from 0.071 to 0.060 and dropped words from 73 to 8; AMI WER goes from 0.262 to 0.271, an increase of 0.009 that this decision accepts for the FLEURS gain. Transcription Throughput goes from 31 to 22 on FLEURS and from 25 to 23 on AMI.
+- `canary-1b-v2`: `disabled`. This reverts the issue 06b decision for Canary. With the tuned parameters the first AMI clip took 2691 s: on Speech Spans of up to 28 s the Canary decoder ran on to its limit of 1024 tokens (`max_sequence_length`), and the CPU INT8 retries decoded those Speech Spans again. Canary stays disabled until a cap on decode length makes the tuned parameters safe and A is measured on AMI and FLEURS.
+- `whisper-large-v3`: `disabled`. It was not measured.
+
+Variant B is rejected: it decoded again 5 of 133 FLEURS windows for Parakeet, 1 for Canary and none of 171 AMI windows for Parakeet, so it kept most of the dropped words that Speech Segmentation removes.
+
+The default slug, `canary-1b-v2`, again runs without Speech Segmentation, and its ASR Fingerprint returns to the key it had before issue 06b.
+
+When the Speech Segmentation ASR Adapter wraps the backend, the ASR Fingerprint records every Silero parameter: `asr_speech_segmentation_threshold`, `asr_speech_segmentation_speech_pad_ms`, `asr_speech_segmentation_max_span_seconds` and `asr_speech_segmentation_merge_gap_seconds`, next to `asr_speech_segmentation` and the `onnx-asr` version. Speech Spans found with tuned and with default parameters never share a key. The keys of Parakeet and Whisper turbo with Speech Segmentation change once. Configurations with Speech Segmentation disabled keep their keys.

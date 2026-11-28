@@ -286,12 +286,20 @@ def _cuda_decoder_step_identity(
 def _speech_segmentation_identity(
     settings: ServerSettings,
 ) -> tuple[tuple[str, str | float], ...]:
-    """Identify the Speech Segmentation ASR Adapter; empty when it does not wrap the backend."""
+    """Identify the Speech Segmentation ASR Adapter; empty when it does not wrap the backend.
+
+    Every Silero parameter is recorded, so Speech Spans found with different
+    parameters never share a key.
+    """
     if not speech_segmentation_wraps_adapter(settings):
         return ()
+    parameters = settings.silero_parameters
     return (
         ("asr_speech_segmentation", "enabled"),
-        ("asr_speech_segmentation_threshold", settings.asr_speech_segmentation_threshold),
+        ("asr_speech_segmentation_threshold", parameters.threshold),
+        ("asr_speech_segmentation_speech_pad_ms", parameters.speech_pad_ms),
+        ("asr_speech_segmentation_max_span_seconds", parameters.max_span_seconds),
+        ("asr_speech_segmentation_merge_gap_seconds", parameters.merge_gap_seconds),
         ("asr_speech_segmenter", f"silero onnx-asr {_module_version('onnx-asr')}"),
     )
 

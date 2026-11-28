@@ -259,18 +259,36 @@ def _slug_fingerprint(**overrides) -> str:
     return asr_fingerprint(settings, honours_prompt=False)
 
 
-@pytest.mark.parametrize("overrides", [{}, {"model_asr": "whisper-large-v3-turbo"}])
+@pytest.mark.parametrize(
+    "overrides", [{"model_asr": "parakeet-tdt-0.6b-v3"}, {"model_asr": "whisper-large-v3-turbo"}]
+)
 def test_an_enabled_slug_default_matches_its_explicit_speech_segmentation(overrides):
-    """The canary-1b-v2 and whisper-large-v3-turbo keys change once (#153, issue 06b)."""
     assert _slug_fingerprint(**overrides) == _slug_fingerprint(
         **overrides, asr_speech_segmentation="enabled"
     )
 
 
-def test_a_disabled_slug_keeps_the_fingerprint_of_its_raw_configuration():
-    assert _slug_fingerprint(model_asr="whisper-large-v3") == _slug_fingerprint(
-        backend_asr="faster-whisper", model_asr="large-v3"
-    )
+@pytest.mark.parametrize(
+    ("overrides", "raw"),
+    [
+        (
+            {},
+            {
+                "backend_asr": "onnx-canary-split",
+                "model_asr": "collectiveai/canary-1b-v2-onnx-split-int8",
+                "asr_quantization": "static_qdq_v4_pct_excl",
+                "asr_decoder_quantization": "dynamic_v1_quint8",
+            },
+        ),
+        (
+            {"model_asr": "whisper-large-v3"},
+            {"backend_asr": "faster-whisper", "model_asr": "large-v3"},
+        ),
+    ],
+)
+def test_a_disabled_slug_keeps_the_fingerprint_of_its_raw_configuration(overrides, raw):
+    """The canary-1b-v2 default key returns to the one it had before issue 06b."""
+    assert _slug_fingerprint(**overrides) == _slug_fingerprint(**raw)
 
 
 def test_speech_segmentation_disabled_records_no_key_of_its_own():
@@ -280,7 +298,7 @@ def test_speech_segmentation_disabled_records_no_key_of_its_own():
     assert names == ["asr_quantization"]
 
 
-def test_parakeet_records_the_speech_segmentation_adapter_at_threshold_0_5():
+def test_parakeet_records_every_tuned_silero_parameter():
     components = fingerprint_components(
         ServerSettings(_env_file=None, model_asr="parakeet-tdt-0.6b-v3"), honours_prompt=False
     )
@@ -288,16 +306,40 @@ def test_parakeet_records_the_speech_segmentation_adapter_at_threshold_0_5():
 
     assert "asr_onnx_vad" not in recorded
     assert recorded["asr_speech_segmentation"] == "enabled"
-    assert recorded["asr_speech_segmentation_threshold"] == pytest.approx(0.5, abs=1e-9)
+    assert recorded["asr_speech_segmentation_threshold"] == pytest.approx(0.35, abs=1e-9)
+    assert recorded["asr_speech_segmentation_speech_pad_ms"] == pytest.approx(300.0, abs=1e-9)
+    assert recorded["asr_speech_segmentation_max_span_seconds"] == pytest.approx(28.0, abs=1e-9)
+    assert recorded["asr_speech_segmentation_merge_gap_seconds"] == pytest.approx(2.0, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["speech_pad_ms", "max_span_seconds", "merge_gap_seconds"],
+)
+def test_each_silero_parameter_separates_window_caches(field, monkeypatch):
+    """Tuned and onnx-asr default Speech Spans never share a key."""
+    from dataclasses import replace
+
+    from coro.settings import selection
+
+    tuned = _slug_fingerprint(model_asr="whisper-large-v3-turbo")
+    slug = dict(selection.MODEL_SLUGS["whisper-large-v3-turbo"])
+    slug["silero_parameters"] = replace(
+        selection.TUNED_SILERO_PARAMETERS,
+        **{field: getattr(selection.ONNX_ASR_SILERO_PARAMETERS, field)},
+    )
+    monkeypatch.setitem(selection.MODEL_SLUGS, "whisper-large-v3-turbo", slug)
+
+    assert _slug_fingerprint(model_asr="whisper-large-v3-turbo") != tuned
 
 
 @pytest.mark.parametrize(
     "overrides",
     [
         {"asr_onnx_vad": "enabled"},
-        {"asr_onnx_vad": "enabled", "asr_onnx_vad_threshold": 0.5},
+        {"asr_onnx_vad": "enabled", "asr_onnx_vad_threshold": 0.35},
         {"asr_speech_segmentation": "enabled"},
-        {"asr_speech_segmentation": "enabled", "asr_speech_segmentation_threshold": 0.5},
+        {"asr_speech_segmentation": "enabled", "asr_speech_segmentation_threshold": 0.35},
     ],
 )
 def test_parakeet_has_one_key_however_speech_segmentation_is_set(overrides):
@@ -346,7 +388,7 @@ def test_the_speech_segmentation_threshold_separates_window_caches():
     "overrides",
     [
         {"model_asr": "whisper-large-v3"},
-        {"model_asr": "canary-1b-v2", "asr_speech_segmentation": "disabled"},
+        {"model_asr": "canary-1b-v2"},
         {"model_asr": "parakeet-tdt-0.6b-v3", "asr_speech_segmentation": "disabled"},
         {"backend_asr": "onnx-asr", "model_asr": "m"},
     ],
@@ -360,6 +402,9 @@ def test_no_speech_segmentation_key_without_the_speech_segmentation_adapter(over
     assert not names & {
         "asr_speech_segmentation",
         "asr_speech_segmentation_threshold",
+        "asr_speech_segmentation_speech_pad_ms",
+        "asr_speech_segmentation_max_span_seconds",
+        "asr_speech_segmentation_merge_gap_seconds",
         "asr_speech_segmenter",
     }
 
@@ -367,4 +412,4 @@ def test_no_speech_segmentation_key_without_the_speech_segmentation_adapter(over
 def test_enabling_the_speech_segmentation_adapter_changes_the_fingerprint():
     assert _slug_fingerprint(
         model_asr="canary-1b-v2", asr_speech_segmentation="enabled"
-    ) != _slug_fingerprint(model_asr="canary-1b-v2", asr_speech_segmentation="disabled")
+    ) != _slug_fingerprint(model_asr="canary-1b-v2")
