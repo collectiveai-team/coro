@@ -75,45 +75,59 @@ def _write_pcm16(dst: Path, data: bytes) -> None:
         out.writeframes(data)
 
 
-def concat_wav_clips(
-    clip_paths: Sequence[Path],
-    dst: Path,
-    *,
-    gap_seconds: float = 1.0,
-) -> list[tuple[float, float]]:
-    """Concatenate 16 kHz mono PCM16 WAV clips into one file, silence-gapped.
+def _layout_pcm16(
+    clips: Sequence[bytes], starts_frames: Sequence[int]
+) -> tuple[bytes, list[tuple[float, float]]]:
+    """Lay PCM16 clips out at the given start frames, with silence before each one.
 
-    Every input clip must already be a 16 kHz mono PCM16 WAV (e.g. produced by
-    :func:`transcode_bytes_to_wav`/:func:`transcode_to_wav`) -- this function
-    does no resampling of its own, so mismatched inputs fail loudly rather
-    than silently producing a corrupt or mistimed concatenation.
-
-    Args:
-        clip_paths: Clips in the order they should appear in the output.
-        dst: Destination WAV path; parent directories are created.
-        gap_seconds: Silence inserted between consecutive clips (not before
-            the first or after the last).
-
-    Returns:
-        The ``(start_seconds, end_seconds)`` span of each input clip within
-        the concatenated output, in the same order as ``clip_paths``.
-
+    A start earlier than the end of the previous clip is moved to that end, so
+    clips never overlap. Returns the joined frames and each clip's span in seconds.
     """
-    gap_frames = round(gap_seconds * _PCM16_SAMPLE_RATE)
     chunks: list[bytes] = []
     spans: list[tuple[float, float]] = []
     cursor_frames = 0
-    for index, path in enumerate(clip_paths):
-        data = _read_pcm16(path)
-        if index > 0:
-            chunks.append(b"\x00\x00" * gap_frames)
-            cursor_frames += gap_frames
-        start = cursor_frames / _PCM16_SAMPLE_RATE
+    for data, wanted in zip(clips, starts_frames, strict=True):
+        start_frames = max(wanted, cursor_frames)
+        chunks.append(b"\x00\x00" * (start_frames - cursor_frames))
         chunks.append(data)
-        cursor_frames += len(data) // 2
-        spans.append((start, cursor_frames / _PCM16_SAMPLE_RATE))
+        cursor_frames = start_frames + len(data) // 2
+        spans.append((start_frames / _PCM16_SAMPLE_RATE, cursor_frames / _PCM16_SAMPLE_RATE))
+    return b"".join(chunks), spans
 
-    _write_pcm16(dst, b"".join(chunks))
+
+def _gap_starts(clips: Sequence[bytes], gap_frames: int) -> list[int]:
+    """Return the start frame of each clip when consecutive clips are ``gap_frames`` apart."""
+    starts: list[int] = []
+    cursor = 0
+    for index, data in enumerate(clips):
+        cursor += gap_frames if index > 0 else 0
+        starts.append(cursor)
+        cursor += len(data) // 2
+    return starts
+
+
+def concat_wav_clips(
+    clip_paths: Sequence[Path],
+    dst: Path,
+    gap_seconds: float = 0.0,
+) -> list[tuple[float, float]]:
+    """Concatenate 16 kHz mono PCM16 WAV clips into one file with silence between them.
+
+    Args:
+        clip_paths: Clips in output order.
+        dst: Destination WAV path; parent directories are created.
+        gap_seconds: Silence inserted between consecutive clips.
+
+    Returns:
+        The ``(start_seconds, end_seconds)`` span of each clip within
+        the concatenated output, in the same order as ``clip_paths``.
+
+    """
+    clips = [_read_pcm16(path) for path in clip_paths]
+    frames, spans = _layout_pcm16(
+        clips, _gap_starts(clips, round(gap_seconds * _PCM16_SAMPLE_RATE))
+    )
+    _write_pcm16(dst, frames)
     return spans
 
 
@@ -139,19 +153,23 @@ def place_wav_clips(
     """
     if len(clip_paths) != len(offsets_seconds):
         raise ValueError(f"{len(clip_paths)} clips but {len(offsets_seconds)} offsets")
-    chunks: list[bytes] = []
-    spans: list[tuple[float, float]] = []
-    cursor_frames = 0
-    for path, offset in zip(clip_paths, offsets_seconds, strict=True):
-        data = _read_pcm16(path)
-        start_frames = max(round(offset * _PCM16_SAMPLE_RATE), cursor_frames)
-        chunks.append(b"\x00\x00" * (start_frames - cursor_frames))
-        chunks.append(data)
-        cursor_frames = start_frames + len(data) // 2
-        spans.append((start_frames / _PCM16_SAMPLE_RATE, cursor_frames / _PCM16_SAMPLE_RATE))
-
-    _write_pcm16(dst, b"".join(chunks))
+    clips = [_read_pcm16(path) for path in clip_paths]
+    starts = [round(offset * _PCM16_SAMPLE_RATE) for offset in offsets_seconds]
+    frames, spans = _layout_pcm16(clips, starts)
+    _write_pcm16(dst, frames)
     return spans
+
+
+def _ffmpeg(args: Sequence[str], data: bytes | None = None) -> bytes:
+    """Run ffmpeg with ``args``, feeding ``data`` on stdin, and return its stdout."""
+    return subprocess.run(
+        ["ffmpeg", "-v", "error", *args], input=data, check=True, capture_output=True
+    ).stdout
+
+
+def _fit_length(data: bytes, length: int) -> bytes:
+    """Trim or pad ``data`` with silence to exactly ``length`` bytes."""
+    return data[:length].ljust(length, b"\x00")
 
 
 def telephone_round_trip(src: Path, dst: Path) -> None:
@@ -164,15 +182,6 @@ def telephone_round_trip(src: Path, dst: Path) -> None:
     time valid for both variants.
     """
     source = _read_pcm16(src)
-    mulaw = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(src), "-ac", "1", "-ar", "8000", *_MULAW_WAV_ARGS],
-        check=True,
-        capture_output=True,
-    ).stdout
-    decoded = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", "pipe:0", *_FFMPEG_WAV_ARGS, *_RAW_PCM16_ARGS],
-        input=mulaw,
-        check=True,
-        capture_output=True,
-    ).stdout
-    _write_pcm16(dst, decoded[: len(source)].ljust(len(source), b"\x00"))
+    mulaw = _ffmpeg(["-i", str(src), "-ac", "1", "-ar", "8000", *_MULAW_WAV_ARGS])
+    decoded = _ffmpeg(["-i", "pipe:0", *_FFMPEG_WAV_ARGS, *_RAW_PCM16_ARGS], mulaw)
+    _write_pcm16(dst, _fit_length(decoded, len(source)))
