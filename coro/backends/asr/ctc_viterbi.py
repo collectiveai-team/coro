@@ -2,12 +2,40 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import numpy.typing as npt
+
+
+def ctc_frames_needed(labels: Sequence[int]) -> int:
+    """Return the fewest frames a CTC path through ``labels`` can take.
+
+    Each label takes one frame, and a label equal to the one before it needs a
+    blank frame in between, or CTC would merge the two into one.
+    """
+    repeats = sum(left == right for left, right in pairwise(labels))
+    return len(labels) + repeats
+
+
+def check_ctc_frame_budget(labels: Sequence[int], frames: int) -> None:
+    """Reject a target that no CTC path over ``frames`` emission frames can spell.
+
+    Raises:
+        ValueError: The target needs more frames than ``frames``.
+
+    """
+    needed = ctc_frames_needed(labels)
+    if needed > frames:
+        raise ValueError(
+            f"CTC alignment needs {needed} frames for {len(labels)} target tokens, "
+            f"but the audio has {frames}"
+        )
 
 
 def ctc_state_path(
@@ -16,6 +44,7 @@ def ctc_state_path(
     """Return the visited state at each frame, with blanks between target labels."""
     if not labels or not len(emissions):
         raise ValueError("CTC alignment requires audio frames and target labels")
+    check_ctc_frame_budget(labels, len(emissions))
     states = np.full(2 * len(labels) + 1, blank_id, dtype=np.int64)
     states[1::2] = labels
     skip = (states[2:] != blank_id) & (states[2:] != states[:-2])

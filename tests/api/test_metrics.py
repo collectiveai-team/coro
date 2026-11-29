@@ -173,3 +173,37 @@ async def test_two_apps_in_one_process_each_publish_their_own_runtime():
 async def test_metrics_stay_out_of_the_published_openapi_contract():
     app = create_app(ServerSettings(_env_file=None))
     assert "/metrics" not in app.openapi()["paths"]
+
+
+class FallingBackASR(RecordingASR):
+    """An in-memory ASR Adapter that counts each window as an alignment fallback."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.alignment_fallbacks_total = 0
+
+    async def transcribe_pcm(self, pcm, *, language=None, prompt=None):
+        """Answer as RecordingASR and count one alignment fallback."""
+        self.alignment_fallbacks_total += 1
+        return await super().transcribe_pcm(pcm, language=language, prompt=prompt)
+
+
+@pytest.mark.asyncio
+async def test_alignment_fallbacks_are_counted_beneath_the_asr_window_cache(tmp_path):
+    inner = FallingBackASR()
+    with ASRCacheStore(str(tmp_path / "cache"), max_bytes=0, ttl_seconds=0.0) as store:
+        cached = CachingASRAdapter(inner, store=store, fingerprint="fp", honours_prompt=False)
+        await cached.transcribe_pcm(PCM)
+        before = _samples((await _scrape(RuntimeState(asr_adapter=cached))).text)
+        await cached.transcribe_pcm(PCM + b"\x01\x00")
+        after = _samples((await _scrape(RuntimeState(asr_adapter=cached))).text)
+
+    assert before["coro_asr_alignment_fallbacks_total"] == 1
+    assert after["coro_asr_alignment_fallbacks_total"] == 2
+
+
+@pytest.mark.asyncio
+async def test_adapters_without_ctc_alignment_publish_no_fallback_counter():
+    response = await _scrape(RuntimeState(asr_adapter=RecordingASR(), warmup_ready=True))
+
+    assert "coro_asr_alignment_fallbacks_total" not in _samples(response.text)

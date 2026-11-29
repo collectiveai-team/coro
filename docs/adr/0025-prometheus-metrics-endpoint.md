@@ -29,6 +29,7 @@ JSON body would change a contract that the bench and probes read.
 | `coro_asr_inferences_queued` | gauge | calls waiting for a permit |
 | `coro_asr_inferences_admitted_total` | counter | calls granted a permit |
 | `coro_asr_inferences_rejected_total` | counter | calls rejected with `AsrCapacityError` |
+| `coro_asr_alignment_fallbacks_total` | counter | windows whose CTC word alignment failed and got evenly spread word timings; only for ASR Adapters that align with CTC |
 | `process_*`, `python_*` | | the library's process, platform and GC collectors |
 
 - Each app owns a `CollectorRegistry`; the library's global registry is not

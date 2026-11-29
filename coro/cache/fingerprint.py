@@ -32,7 +32,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, assert_never
 
-from coro.backends.asr.canary_ctc_alignment import CANARY_CTC_REVISION
+from coro.backends.asr.canary_ctc_alignment import CANARY_CTC_REVISION, CTC_INPUT_PADDING
 from coro.backends.asr.omnilingual_ctc_alignment import OMNILINGUAL_CTC_REVISION
 from coro.settings.host import host_environment
 from coro.settings.selection import (
@@ -169,7 +169,10 @@ def _alignment_identity(model: CanaryAlignmentModel) -> tuple[str, ...]:
     """Identify the alignment weights and runtime that produced cached words."""
     match model:
         case "canary-nemo":
-            return f"canary-ctc {CANARY_CTC_REVISION}", runtime_identity("nemo")
+            return (
+                f"canary-ctc {CANARY_CTC_REVISION} {CTC_INPUT_PADDING}",
+                runtime_identity("nemo"),
+            )
         case "omnilingual-ctc-int8":
             return (f"{model} {OMNILINGUAL_CTC_REVISION} cpu",)
         case _:
