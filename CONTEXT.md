@@ -340,18 +340,6 @@ _Avoid_: API utility, core helper, ASR adapter
 A model integration that produces transcript tokens from audio while hiding backend-specific model APIs.
 _Avoid_: Transcription engine wrapper, route model
 
-**VAD Segmentation**:
-An ASR Adapter wrapper that splits each ASR Windowing window into Speech Spans, sends them to the wrapped ASR Adapter one at a time or in batches of up to 8, and shifts the returned tokens by the Speech Span's start. It is not diarization: it splits speech from non-speech, not one speaker from another. A request can turn it on or off and set its threshold with `coro_vad` and `coro_vad_threshold`.
-_Avoid_: Speech Segmentation, Segmentation (alone)
-
-**Speech Segmenter**:
-The port that finds Speech Spans in 16 kHz PCM.
-_Avoid_: VAD model
-
-**Speech Span**:
-A `[start, end)` range of samples, within one window, that the Speech Segmenter classifies as speech.
-_Avoid_: VAD segment, chunk
-
 **Adapter Concurrency Policy**:
 The adapter-owned rule for serializing or allowing concurrent model calls based on backend safety.
 _Avoid_: Global pipeline lock, assumed backend safety
@@ -438,6 +426,15 @@ _Avoid_: Not-ready server, failed diarization server
 **Backend Adapter Factory**:
 Startup code that creates ASR and diarization adapters from backend provider and model selections.
 _Avoid_: Pipeline-owned backend construction, direct provider calls
+
+**VAD Segmentation**:
+An ASR Adapter that wraps another ASR Adapter. It transcribes only the Speech Spans of each ASR Windowing window and shifts the tokens by the start of each Speech Span. The `coro_vad` and `coro_vad_threshold` request fields turn it on or off and set its threshold.
+
+**Speech Segmenter**:
+The port that returns the Speech Spans of 16 kHz PCM audio.
+
+**Speech Span**:
+A `[start, end)` range of samples in one window that the Speech Segmenter labels as speech.
 
 ## Relationships
 
