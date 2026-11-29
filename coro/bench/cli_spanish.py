@@ -54,6 +54,19 @@ def prepare_spanish_workload(args: BenchArgs) -> None:
     log.info("spanish workload set materialised", clips_dir=str(args.clips_dir))
 
 
+def prepare_long_form_workload(args: BenchArgs) -> None:
+    """Materialise the selected long-form preset into ``args.clips_dir``."""
+    from coro.bench.long_form import materialize_long_form_preset
+
+    preset = args.long_form_preset
+    if preset is None:
+        return
+    args.clips_dir = materialize_long_form_preset(
+        preset, args.long_form_root, items=args.long_form_limit, no_download=args.no_download
+    )
+    log.info("long-form workload materialised", clips_dir=str(args.clips_dir))
+
+
 def run_calibration(args: BenchArgs) -> bool:
     """Score the run against published WER; return True when it deviates."""
     import json

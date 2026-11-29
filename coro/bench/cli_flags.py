@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 from cyclopts import Group, Parameter
 
 from coro.bench.calibration import DEFAULT_CALIBRATION_MARGIN
+from coro.bench.long_form import LONG_FORM_PRESETS
 from coro.bench.process_lookup import DEFAULT_SERVER_MATCH
 from coro.bench.settings import get_settings
 from coro.bench.spanish import SPANISH_PRESETS
@@ -31,6 +32,13 @@ def _check_spanish_preset(type_: object, value: str | None) -> None:
     if value is not None and value not in SPANISH_PRESETS:
         choices = ", ".join(sorted(SPANISH_PRESETS))
         msg = f"choose from {choices}"
+        raise ValueError(msg)
+
+
+def _check_long_form_preset(type_: object, value: str | None) -> None:
+    """Restrict ``--long-form-preset`` to the presets :mod:`coro.bench.long_form` defines."""
+    if value is not None and value not in LONG_FORM_PRESETS:
+        msg = f"choose from {', '.join(LONG_FORM_PRESETS)}"
         raise ValueError(msg)
 
 
@@ -164,3 +172,18 @@ class BenchArgs:
             help="Report calibration without failing the run on a deviation.",
         ),
     ] = False
+    long_form_preset: Annotated[
+        str | None,
+        Parameter(
+            group=SPANISH_GROUP,
+            validator=_check_long_form_preset,
+            help="Materialise a long-form Spanish preset (about 600 s per item, "
+            "seed 153) and benchmark it as a --clips-dir workload. Choices: "
+            f"{', '.join(LONG_FORM_PRESETS)}.",
+        ),
+    ] = None
+    long_form_root: Annotated[Path, Parameter(group=SPANISH_GROUP)] = Path("./long-form-corpora/")
+    long_form_limit: Annotated[
+        int | None,
+        Parameter(group=SPANISH_GROUP, help="Override the long-form preset's item count."),
+    ] = None

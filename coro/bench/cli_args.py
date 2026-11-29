@@ -58,6 +58,11 @@ def _validate_reference_args(args: BenchArgs) -> None:
     if args.spanish_preset is not None and args.clips_dir is not None:
         _error("--spanish-preset is mutually exclusive with --clips-dir.")
 
+    if args.long_form_preset is not None and (
+        args.clips_dir is not None or args.spanish_preset is not None
+    ):
+        _error("--long-form-preset is mutually exclusive with --clips-dir and --spanish-preset.")
+
     if args.spanish_fetch_plan and args.spanish_preset is None:
         _error("--spanish-fetch-plan requires --spanish-preset.")
 

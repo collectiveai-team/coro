@@ -23,6 +23,8 @@ class QualityRow:
     wder: float | None = None
     wder_claimed: float | None = None
     abstention_rate: float | None = None
+    dropped_words: int | None = None
+    dropped_runs: int | None = None
 
 
 @dataclass

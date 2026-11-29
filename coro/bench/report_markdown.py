@@ -177,13 +177,18 @@ def _normalized_quality_table_md(report: BenchReport) -> list[str]:
     lines.append("")
     lines.append(NORMALIZED_LANE_CAPTION)
     lines.append("")
-    lines.append("| session | duration | cpWER | ORC-WER | DI-cpWER | WDER |")
-    lines.append("|---------|----------|-------|---------|----------|------|")
+    lines.append(
+        "| session | duration | cpWER | dropped words | dropped runs | ORC-WER | DI-cpWER | WDER |"
+    )
+    lines.append(
+        "|---------|----------|-------|---------------|--------------|---------|----------|------|"
+    )
 
     for row in report.normalized_quality_rows:
         lines.append(
             f"| {row.session_id} | {row.duration:.1f} "
-            f"| {_fmt(row.cpwer)} | {_fmt(row.orcwer)} | {_fmt(row.dicpwer)} "
+            f"| {_fmt(row.cpwer)} | {_fmt_count(row.dropped_words)} "
+            f"| {_fmt_count(row.dropped_runs)} | {_fmt(row.orcwer)} | {_fmt(row.dicpwer)} "
             f"| {_fmt(row.wder)} |"
         )
 
@@ -191,7 +196,8 @@ def _normalized_quality_table_md(report: BenchReport) -> list[str]:
         c = report.normalized_quality_combined
         lines.append(
             f"| **{c.session_id}** | {c.duration:.1f} "
-            f"| {_fmt(c.cpwer)} | {_fmt(c.orcwer)} | {_fmt(c.dicpwer)} "
+            f"| {_fmt(c.cpwer)} | {_fmt_count(c.dropped_words)} "
+            f"| {_fmt_count(c.dropped_runs)} | {_fmt(c.orcwer)} | {_fmt(c.dicpwer)} "
             f"| {_fmt(c.wder)} |"
         )
 
@@ -253,6 +259,10 @@ def _fmt(value: float | None, decimals: int = 4) -> str:
     if value is None:
         return "-"
     return f"{value:.{decimals}f}"
+
+
+def _fmt_count(value: int | None) -> str:
+    return "-" if value is None else str(value)
 
 
 def _fmt_kb_as_mb(value: float | None) -> str:

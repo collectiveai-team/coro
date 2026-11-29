@@ -72,17 +72,32 @@ class DiarizationSanity:
 
 
 @dataclass
+class DroppedWordsStats:
+    """Reference words lost in long deletion runs (see ``bench.dropped_words``).
+
+    Counts are additive across Workload Items.
+    """
+
+    dropped_words: int
+    dropped_runs: int
+
+
+@dataclass
 class NormalizedMetrics:
     """Normalized Metric Lane WER metrics.
 
     Scored after applying the Basic Text Normalizer identically to the
     Reference STM and the Hypothesis STM. Comparable to published WER.
+    ``dropped_words`` and ``dropped_runs`` count the reference words in
+    deletion runs of at least eight words, and those runs.
     """
 
     cpwer: WerStats | None = None
     orcwer: WerStats | None = None
     dicpwer: WerStats | None = None
     wder: WderStats | None = None
+    dropped_words: int | None = None
+    dropped_runs: int | None = None
 
 
 @dataclass
@@ -166,6 +181,8 @@ class PerItemEntry:
     normalized_orcwer: float | None = None
     normalized_dicpwer: float | None = None
     normalized_wder: float | None = None
+    dropped_words: int | None = None
+    dropped_runs: int | None = None
 
 
 @dataclass

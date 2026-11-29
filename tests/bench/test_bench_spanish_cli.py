@@ -115,6 +115,21 @@ class TestSpanishCliArgs:
         with pytest.raises(SystemExit):
             parse_args(["quality", "--spanish-preset", "fleurs", "--clips-dir", "clips"])
 
+    def test_long_form_preset_choices_come_from_the_registry(self):
+        args = parse_args(["quality", "--long-form-preset", "continuous-telephone"])
+
+        assert args.long_form_preset == "continuous-telephone"
+
+    def test_unknown_long_form_preset_is_rejected(self):
+        with pytest.raises(SystemExit):
+            parse_args(["quality", "--long-form-preset", "read-radio"])
+
+    def test_long_form_preset_and_spanish_preset_are_mutually_exclusive(self):
+        with pytest.raises(SystemExit):
+            parse_args(
+                ["quality", "--long-form-preset", "read-wideband", "--spanish-preset", "fleurs"]
+            )
+
     def test_fetch_plan_requires_a_preset(self):
         with pytest.raises(SystemExit):
             parse_args(["quality", "--spanish-fetch-plan"])

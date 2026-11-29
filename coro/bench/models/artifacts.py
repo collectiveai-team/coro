@@ -59,6 +59,8 @@ class PerItemJson(TypedDict, total=False):
     normalized_orcwer: object
     normalized_dicpwer: object
     normalized_wder: object
+    dropped_words: object
+    dropped_runs: object
 
 
 class QualitySummaryJson(TypedDict, total=False):

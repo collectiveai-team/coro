@@ -267,3 +267,22 @@ def test_render_markdown_all_subcommand_shows_rep_note():
     report = _quality_report(subcommand="all")
     md = render_markdown(report)
     assert "rep1" in md or "rep 1" in md or "Quality scored" in md
+
+
+@pytest.mark.usefixtures("wide_terminal")
+def test_render_stdout_shows_dropped_words_next_to_normalized_wer(capsys):
+    row = QualityRow(
+        session_id="read-telephone-000",
+        duration=600.0,
+        cpwer=0.08,
+        orcwer=0.08,
+        dicpwer=0.08,
+        der=None,
+        dropped_words=42,
+        dropped_runs=3,
+    )
+    render_stdout(_quality_report(normalized_quality_rows=[row]))
+
+    out = capsys.readouterr().out
+    assert "dropped words" in out
+    assert "│ 42 " in out
