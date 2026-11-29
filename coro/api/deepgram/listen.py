@@ -29,10 +29,16 @@ from coro.api.diarization_need import pipeline_for_speakers
 from coro.api.exceptions import PROCESSING_FAILED_MESSAGE
 from coro.api.json_body import spooled_json_response
 from coro.api.rate_limit import RateLimited, admit_request, admit_upload
+from coro.api.request_override import InvalidRequestOverride
+from coro.api.vad_overrides import (
+    VAD_DOC,
+    VAD_THRESHOLD_DOC,
+    VadOverrides,
+    pipeline_for_vad_request,
+)
 from coro.api.window_overrides import (
     OVERLAP_SECONDS_DOC,
     WINDOW_SECONDS_DOC,
-    InvalidWindowOverride,
     WindowOverrides,
     pipeline_for_request,
 )
@@ -189,6 +195,8 @@ async def listen(
     ),
     coro_window_seconds: float | None = Query(default=None, description=WINDOW_SECONDS_DOC),
     coro_overlap_seconds: float | None = Query(default=None, description=OVERLAP_SECONDS_DOC),
+    coro_vad: str | None = Query(default=None, description=VAD_DOC),
+    coro_vad_threshold: float | None = Query(default=None, description=VAD_THRESHOLD_DOC),
     authorization: str | None = Header(default=None, description="Accepted but not validated."),
     pipeline: TranscriptionPipeline = Depends(get_pipeline),
     settings: ServerSettings = Depends(get_settings),
@@ -224,10 +232,15 @@ async def listen(
         )
 
     try:
+        pipeline = pipeline_for_vad_request(
+            pipeline,
+            getattr(request.app.state.runtime, "vad_request_stack", None),
+            VadOverrides(coro_vad, coro_vad_threshold),
+        )
         pipeline = pipeline_for_request(
             pipeline, WindowOverrides(coro_window_seconds, coro_overlap_seconds)
         )
-    except InvalidWindowOverride as exc:
+    except InvalidRequestOverride as exc:
         return _error(
             err_code=_BAD_REQUEST, err_msg=exc.message, request_id=request_id, status_code=400
         )

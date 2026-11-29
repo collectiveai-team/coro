@@ -71,6 +71,19 @@ def test_feeds_silero_one_normalised_float_waveform():
     np.testing.assert_array_equal(waveforms[0, :2], [0.5, -1.0])
 
 
+def test_another_threshold_uses_the_same_silero_and_keeps_the_other_parameters():
+    vad = RecordingVad([])
+    segmenter = SileroSpeechSegmenter(vad, parameters=TUNED_SILERO_PARAMETERS)
+
+    other = segmenter.with_threshold(0.6)
+    other.speech_spans(_pcm(np.zeros(16_000)))
+    segmenter.speech_spans(_pcm(np.zeros(16_000)))
+
+    assert [options["threshold"] for options in vad.options] == [0.6, 0.35]
+    assert other.parameters.speech_pad_ms == TUNED_SILERO_PARAMETERS.speech_pad_ms
+    assert other.parameters.merge_gap_seconds == TUNED_SILERO_PARAMETERS.merge_gap_seconds
+
+
 def test_defaults_to_the_onnx_asr_silero_options():
     vad = RecordingVad([])
 

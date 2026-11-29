@@ -91,6 +91,15 @@ class StreamingPipeline:
             spill_dir=self._spill_dir,
         )
 
+    def with_asr(self, asr: ASRAdapter) -> StreamingPipeline:
+        """Return a pipeline that transcribes with ``asr`` and keeps everything else."""
+        return StreamingPipeline(
+            asr=asr,
+            windowing=self._windowing,
+            streaming_diarizer_factory=self._streaming_diarizer_factory,
+            spill_dir=self._spill_dir,
+        )
+
     def without_diarization(self) -> StreamingPipeline:
         """Return a pipeline over the same ASR Adapter that skips diarization."""
         return StreamingPipeline(

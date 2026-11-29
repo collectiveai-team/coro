@@ -123,3 +123,28 @@ def onnx_vad_alias_warnings(settings: ServerSettings) -> list[str]:
 def vad_segmentation_wraps_adapter(settings: ServerSettings) -> bool:
     """Return whether the VAD Segmentation ASR Adapter wraps the backend adapter."""
     return settings.asr_vad == "enabled"
+
+
+@dataclass(frozen=True)
+class VadSegmentationOptions:
+    """Whether VAD Segmentation runs, and its Silero threshold, for the server or one request.
+
+    The other Silero parameters are always the server's.
+    """
+
+    enabled: bool
+    threshold: float
+
+    @classmethod
+    def from_settings(cls, settings: ServerSettings) -> VadSegmentationOptions:
+        """Return the server's VAD Segmentation options."""
+        return cls(
+            enabled=vad_segmentation_wraps_adapter(settings),
+            threshold=settings.silero_parameters.threshold,
+        )
+
+    def same_output_as(self, other: VadSegmentationOptions) -> bool:
+        """Return whether both options give the same tokens; the threshold matters only when on."""
+        if not self.enabled and not other.enabled:
+            return True
+        return self == other

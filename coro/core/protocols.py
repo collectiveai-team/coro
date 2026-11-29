@@ -60,11 +60,15 @@ class SpeechSegmenter(Protocol):
     """Protocol for the port that finds Speech Spans in 16 kHz mono s16le PCM.
 
     Synchronous: callers run it in a worker thread. The threshold is fixed at
-    construction.
+    construction; ``with_threshold`` gives another threshold over the same model.
     """
 
     def speech_spans(self, pcm: bytes) -> list[tuple[int, int]]:
         """Return the Speech Spans of ``pcm`` as ``[start, end)`` sample ranges."""
+        ...
+
+    def with_threshold(self, threshold: float) -> SpeechSegmenter:
+        """Return a Speech Segmenter over the same model that uses ``threshold``."""
         ...
 
 

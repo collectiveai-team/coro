@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from coro.api.request_override import InvalidRequestOverride
 from coro.core.protocols import TranscriptionPipeline
 from coro.pipelines.windowing import ASRWindowing
 
@@ -27,13 +28,10 @@ OVERLAP_SECONDS_DOC = (
 )
 
 
-class InvalidWindowOverride(ValueError):
+class InvalidWindowOverride(InvalidRequestOverride):
     """A request asked for window geometry the pipeline cannot use."""
 
-    def __init__(self, message: str, *, param: str) -> None:
-        super().__init__(message)
-        self.message = message
-        self.param = param
+    description = "Invalid window override"
 
 
 @dataclass(frozen=True)

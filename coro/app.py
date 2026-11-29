@@ -180,6 +180,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
         from coro.backends.asr.factory import build_asr_adapter_stack
+        from coro.backends.asr.vad_request_stack import VadRequestStack
         from coro.pipelines.factory import build_pipeline
 
         application.state.settings = settings
@@ -196,6 +197,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
         # wrapped by the ASR window cache when that is enabled.
         asr_adapter = build_asr_adapter_stack(settings)
         runtime.asr_adapter = asr_adapter
+        runtime.vad_request_stack = VadRequestStack.from_stack(settings, asr_adapter)
         diarization_adapter = _build_diarization(settings, runtime)
 
         runtime.pipeline = build_pipeline(

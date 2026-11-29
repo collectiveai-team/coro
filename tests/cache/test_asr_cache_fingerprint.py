@@ -22,6 +22,7 @@ from coro.cache.fingerprint import (
 )
 from coro.cache.language_key import normalise_language
 from coro.settings import ServerSettings
+from coro.settings.vad_segmentation import VadSegmentationOptions
 
 _PCM = b"\x01\x02" * 800
 
@@ -453,3 +454,14 @@ def test_enabling_the_vad_segmentation_adapter_changes_the_fingerprint():
     assert _slug_fingerprint(model_asr="whisper-large-v3", asr_vad="enabled") != _slug_fingerprint(
         model_asr="whisper-large-v3"
     )
+
+
+def test_a_request_override_keys_like_the_server_configuration_it_matches():
+    whisper = {"model_asr": "whisper-large-v3"}
+    request = VadSegmentationOptions(enabled=True, threshold=0.6)
+    server = ServerSettings(_env_file=None, asr_device="cpu", **whisper)
+
+    overridden = asr_fingerprint(server, honours_prompt=False, vad=request)
+
+    assert overridden == _slug_fingerprint(**whisper, asr_vad="enabled", asr_vad_threshold=0.6)
+    assert overridden != _slug_fingerprint(**whisper)

@@ -124,6 +124,16 @@ class CachingASRAdapter:
         """The wrapped ASR Adapter, for callers that must reach the real model."""
         return self._inner
 
+    def with_inner(self, inner: ASRAdapter, *, fingerprint: str) -> CachingASRAdapter:
+        """Return a cache over ``inner`` that shares this store under ``fingerprint``.
+
+        A request whose VAD Segmentation options differ from the server's uses
+        this, so its windows are keyed apart from the server's.
+        """
+        return CachingASRAdapter(
+            inner, store=self._store, fingerprint=fingerprint, honours_prompt=self.honours_prompt
+        )
+
     async def detect_language(self, pcm: bytes) -> str | None:
         """Forward to the wrapped adapter's auto-LID, when it has one.
 

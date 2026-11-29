@@ -341,7 +341,7 @@ A model integration that produces transcript tokens from audio while hiding back
 _Avoid_: Transcription engine wrapper, route model
 
 **VAD Segmentation**:
-An ASR Adapter wrapper that splits each ASR Windowing window into Speech Spans, sends them to the wrapped ASR Adapter one at a time or in batches of up to 8, and shifts the returned tokens by the Speech Span's start. It is not diarization: it splits speech from non-speech, not one speaker from another.
+An ASR Adapter wrapper that splits each ASR Windowing window into Speech Spans, sends them to the wrapped ASR Adapter one at a time or in batches of up to 8, and shifts the returned tokens by the Speech Span's start. It is not diarization: it splits speech from non-speech, not one speaker from another. A request can turn it on or off and set its threshold with `coro_vad` and `coro_vad_threshold`.
 _Avoid_: Speech Segmentation, Segmentation (alone)
 
 **Speech Segmenter**:

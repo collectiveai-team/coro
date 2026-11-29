@@ -330,7 +330,7 @@ def _with_window_cache(
 ) -> ASRAdapter:
     """Wrap ``inner`` with the ASR window cache."""
     from coro.cache.adapter import CachingASRAdapter
-    from coro.cache.fingerprint import asr_fingerprint
+    from coro.cache.fingerprint import window_cache_fingerprint
     from coro.cache.store import ASRCacheStore
 
     directory = settings.asr_cache_dir or ""
@@ -339,12 +339,7 @@ def _with_window_cache(
         max_bytes=settings.asr_cache_max_mb * 1024 * 1024,
         ttl_seconds=settings.asr_cache_ttl_days * 86400.0,
     )
-    fingerprint = asr_fingerprint(
-        settings,
-        honours_prompt=honours_prompt,
-        window_seconds=settings.asr_window_seconds,
-        overlap_seconds=settings.asr_window_overlap_seconds,
-    )
+    fingerprint = window_cache_fingerprint(settings, honours_prompt=honours_prompt)
     logger.info(
         "ASR window cache enabled dir=%s fingerprint=%s entries=%d bytes=%d",
         directory,

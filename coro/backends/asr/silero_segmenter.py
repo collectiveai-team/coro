@@ -22,6 +22,7 @@ Silero found is kept and the sentinels are not. Evidence: issue 153 / 13.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 import numpy as np
@@ -117,6 +118,12 @@ class SileroSpeechSegmenter:
     def parameters(self) -> SileroParameters:
         """The Silero parameters this Speech Segmenter uses."""
         return self._parameters
+
+    def with_threshold(self, threshold: float) -> SileroSpeechSegmenter:
+        """Return a Speech Segmenter over the same loaded Silero that uses ``threshold``."""
+        return SileroSpeechSegmenter(
+            self._vad, parameters=replace(self._parameters, threshold=threshold)
+        )
 
     def speech_spans(self, pcm: bytes) -> list[tuple[int, int]]:
         """Return the Speech Spans of 16 kHz mono s16le ``pcm``.

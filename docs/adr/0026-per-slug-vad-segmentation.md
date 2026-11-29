@@ -168,3 +168,11 @@ The default slug, `canary-1b-v2`, runs VAD Segmentation again, and its default A
 ## Update: named VAD Segmentation
 
 This ADR and the code first called the feature Speech Segmentation, with the settings `CORO_ASR_SPEECH_SEGMENTATION` and `CORO_ASR_SPEECH_SEGMENTATION_THRESHOLD`. Before any release, the feature became VAD Segmentation and the settings `CORO_ASR_VAD` and `CORO_ASR_VAD_THRESHOLD`, with no alias for the old names. `CORO_ASR_ONNX_VAD` and `CORO_ASR_ONNX_VAD_THRESHOLD` stay deprecated aliases of the new settings. The Speech Segmenter port and the Speech Span keep their names: they name the detector and the range it finds.
+
+## Update: per-request VAD Segmentation overrides
+
+`POST /v1/audio/transcriptions` (form fields), `POST /v1/listen` and `WebSocket /v1/listen` (query parameters) accept `coro_vad` (`enabled` or `disabled`) and `coro_vad_threshold` (between 0 and 1 exclusive), next to the ASR Windowing overrides of #152. A request that leaves them out gets `CORO_ASR_VAD` and `CORO_ASR_VAD_THRESHOLD`. A request changes only the threshold; the padding, the maximum Speech Span and the merge gap stay the Model Slug's.
+
+The shared ASR Adapter stack does not change. `coro/backends/asr/vad_request_stack.py` builds, for a request whose options change the tokens, an adapter of its own: the shared backend adapter, wrapped by VAD Segmentation with the request's threshold when it is enabled, then by an ASR Window Cache over the shared store. Every threshold shares one Silero model, through `SpeechSegmenter.with_threshold`. On a server with VAD Segmentation disabled, Silero loads on the first request that enables it.
+
+That request's ASR Window Cache uses the ASR Fingerprint of the server configuration with the request's options, so its keys equal those of a server started with the same `CORO_ASR_VAD` and `CORO_ASR_VAD_THRESHOLD`. A request whose options match the server's, or that sets only a threshold while VAD Segmentation is off, keeps the server's keys. Server Warmup, `/metrics` and admission are unchanged: every request reaches the same backend adapter.

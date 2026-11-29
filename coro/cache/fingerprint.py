@@ -40,7 +40,7 @@ from coro.backends.asr.onnx_canary_split_retry import CANARY_DECODER_RETRY_REVIS
 from coro.backends.asr.silero_segmenter import SPEECH_SPAN_FILTER_REVISION
 from coro.cache.language_key import normalise_language
 from coro.settings.host import host_environment
-from coro.settings.vad_segmentation import vad_segmentation_wraps_adapter
+from coro.settings.vad_segmentation import VadSegmentationOptions
 from coro.settings.selection import (
     DEFAULT_CANARY_ALIGNMENT_MODEL,
     DEFAULT_OVERLAP_SECONDS,
@@ -237,6 +237,7 @@ def fingerprint_components(
     honours_prompt: bool,
     window_seconds: float = DEFAULT_WINDOW_SECONDS,
     overlap_seconds: float = DEFAULT_OVERLAP_SECONDS,
+    vad: VadSegmentationOptions | None = None,
 ) -> FingerprintComponents:
     """Return the fingerprint's inputs, for logging and for testing derivation.
 
@@ -245,6 +246,8 @@ def fingerprint_components(
         honours_prompt: Whether the ASR Backend Provider honours the prompt.
         window_seconds: ASR Windowing window length.
         overlap_seconds: ASR Windowing overlap length.
+        vad: The VAD Segmentation options the adapter runs with; ``None`` takes
+            the server's.
 
     Returns:
         Every input that contributes to the fingerprint.
@@ -269,7 +272,9 @@ def fingerprint_components(
                 if provider in honouring_providers
             ),
             *_cuda_decoder_step_identity(settings, device),
-            *_vad_segmentation_identity(settings),
+            *_vad_segmentation_identity(
+                settings, vad or VadSegmentationOptions.from_settings(settings)
+            ),
         ),
     )
 
@@ -287,19 +292,19 @@ def _cuda_decoder_step_identity(
 
 
 def _vad_segmentation_identity(
-    settings: ServerSettings,
+    settings: ServerSettings, vad: VadSegmentationOptions
 ) -> tuple[tuple[str, str | float], ...]:
     """Identify the VAD Segmentation ASR Adapter; empty when it does not wrap the backend.
 
     Every Silero parameter is recorded, so Speech Spans found with different
     parameters never share a key.
     """
-    if not vad_segmentation_wraps_adapter(settings):
+    if not vad.enabled:
         return ()
     parameters = settings.silero_parameters
     return (
         ("asr_vad", "enabled"),
-        ("asr_vad_threshold", parameters.threshold),
+        ("asr_vad_threshold", vad.threshold),
         ("asr_vad_speech_pad_ms", parameters.speech_pad_ms),
         ("asr_vad_max_span_seconds", parameters.max_span_seconds),
         ("asr_vad_merge_gap_seconds", parameters.merge_gap_seconds),
@@ -314,6 +319,7 @@ def asr_fingerprint(
     honours_prompt: bool,
     window_seconds: float = DEFAULT_WINDOW_SECONDS,
     overlap_seconds: float = DEFAULT_OVERLAP_SECONDS,
+    vad: VadSegmentationOptions | None = None,
 ) -> str:
     """Return the digest of everything outside a request that can change a prediction.
 
@@ -322,6 +328,8 @@ def asr_fingerprint(
         honours_prompt: Whether the ASR Backend Provider honours the prompt.
         window_seconds: ASR Windowing window length.
         overlap_seconds: ASR Windowing overlap length.
+        vad: The VAD Segmentation options the adapter runs with, which a
+            request can override; ``None`` takes the server's.
 
     Returns:
         A hex digest that changes whenever any contributing input changes.
@@ -332,9 +340,33 @@ def asr_fingerprint(
         honours_prompt=honours_prompt,
         window_seconds=window_seconds,
         overlap_seconds=overlap_seconds,
+        vad=vad,
     )
     payload = json.dumps(asdict(components), sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.blake2b(payload, digest_size=16).hexdigest()
+
+
+def window_cache_fingerprint(
+    settings: ServerSettings, *, honours_prompt: bool, vad: VadSegmentationOptions | None = None
+) -> str:
+    """Return the fingerprint of the server's ASR Window Cache.
+
+    Args:
+        settings: Server Startup Selection.
+        honours_prompt: Whether the ASR Backend Provider honours the prompt.
+        vad: One request's VAD Segmentation options; ``None`` takes the server's.
+
+    Returns:
+        The digest :func:`asr_fingerprint` gives for the server's ASR Windowing.
+
+    """
+    return asr_fingerprint(
+        settings,
+        honours_prompt=honours_prompt,
+        window_seconds=settings.asr_window_seconds,
+        overlap_seconds=settings.asr_window_overlap_seconds,
+        vad=vad,
+    )
 
 
 # MARK: Window Key

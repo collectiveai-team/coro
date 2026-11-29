@@ -299,6 +299,7 @@
         "tests/api/test_response_framing.py",
         "tests/api/test_scalar_docs.py",
         "tests/api/test_transcription_duration.py",
+        "tests/api/test_vad_overrides.py",
         "tests/api/test_window_overrides.py",
         "tests/api/deepgram/**/*.js",
         "tests/api/deepgram/**/*.jsx",

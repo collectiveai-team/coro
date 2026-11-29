@@ -67,13 +67,46 @@ class LazySpeechSegmenter:
         """Whether the real Speech Segmenter has been built."""
         return self._segmenter is not None
 
-    def speech_spans(self, pcm: bytes) -> list[tuple[int, int]]:
-        """Build the Speech Segmenter if needed, then return its Speech Spans of ``pcm``."""
+    def loaded_segmenter(self) -> SpeechSegmenter:
+        """Return the real Speech Segmenter, building it on the first call."""
         with self._lock:
             if self._segmenter is None:
                 self._segmenter = self._build()
-            segmenter = self._segmenter
-        return segmenter.speech_spans(pcm)
+            return self._segmenter
+
+    def speech_spans(self, pcm: bytes) -> list[tuple[int, int]]:
+        """Build the Speech Segmenter if needed, then return its Speech Spans of ``pcm``."""
+        return self.loaded_segmenter().speech_spans(pcm)
+
+    def with_threshold(self, threshold: float) -> SpeechSegmenter:
+        """Return a Speech Segmenter that uses ``threshold`` and shares this one's model."""
+        return _LazyThresholdSpeechSegmenter(self, threshold)
+
+
+class _LazyThresholdSpeechSegmenter:
+    """A Speech Segmenter that uses its own threshold over a ``LazySpeechSegmenter``'s model."""
+
+    def __init__(self, base: LazySpeechSegmenter, threshold: float) -> None:
+        self._base = base
+        self._threshold = threshold
+
+    def speech_spans(self, pcm: bytes) -> list[tuple[int, int]]:
+        """Build the shared model if needed, then return its Speech Spans at this threshold."""
+        return self._base.loaded_segmenter().with_threshold(self._threshold).speech_spans(pcm)
+
+    def with_threshold(self, threshold: float) -> SpeechSegmenter:
+        """Return a Speech Segmenter that uses ``threshold`` over the same shared model."""
+        return _LazyThresholdSpeechSegmenter(self._base, threshold)
+
+
+def lazy_silero_speech_segmenter(settings: ServerSettings) -> LazySpeechSegmenter:
+    """Return a Speech Segmenter that loads Silero, on CPU, on its first call."""
+    from coro.backends.asr import silero_segmenter
+
+    parameters = settings.silero_parameters
+    return LazySpeechSegmenter(
+        lambda: silero_segmenter.build_silero_speech_segmenter(device="cpu", parameters=parameters)
+    )
 
 
 def build_speech_segmenter(settings: ServerSettings, *, lazy: bool) -> SpeechSegmenter | None:
@@ -89,14 +122,11 @@ def build_speech_segmenter(settings: ServerSettings, *, lazy: bool) -> SpeechSeg
 
     if not vad_segmentation_wraps_adapter(settings):
         return None
-    parameters = settings.silero_parameters
     if lazy:
-        return LazySpeechSegmenter(
-            lambda: silero_segmenter.build_silero_speech_segmenter(
-                device="cpu", parameters=parameters
-            )
-        )
-    return silero_segmenter.build_silero_speech_segmenter(device="cpu", parameters=parameters)
+        return lazy_silero_speech_segmenter(settings)
+    return silero_segmenter.build_silero_speech_segmenter(
+        device="cpu", parameters=settings.silero_parameters
+    )
 
 
 class VadSegmentationASRAdapter:
