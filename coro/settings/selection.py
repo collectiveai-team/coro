@@ -27,8 +27,8 @@ ASRDevice = Literal["auto", "cuda", "cpu"]
 CanaryAlignmentModel = Literal["canary-nemo", "omnilingual-ctc-int8"]
 DEFAULT_CANARY_ALIGNMENT_MODEL: CanaryAlignmentModel = "canary-nemo"
 OnnxVadSelector = Literal["enabled", "disabled"]
-SpeechSegmentationMode = Literal["enabled", "disabled"]
-SpeechSegmentationSelector = Literal["auto", "enabled", "disabled"]
+VadSegmentationMode = Literal["enabled", "disabled"]
+VadSegmentationSelector = Literal["auto", "enabled", "disabled"]
 
 
 @dataclass(frozen=True)
@@ -77,13 +77,13 @@ class _SlugConfig(TypedDict):
     model_asr: str
     asr_quantization: str | None
     asr_decoder_quantization: str | None
-    asr_speech_segmentation: SpeechSegmentationMode
+    asr_vad: VadSegmentationMode
     silero_parameters: SileroParameters
 
 
 # A slug names a complete, known-good ASR configuration so a `model_asr` value
 # alone can select backend + model + quantization together. See ADR 0020.
-# silero_parameters also apply when the operator enables Speech Segmentation
+# silero_parameters also apply when the operator enables VAD Segmentation
 # on a slug that defaults to disabled.
 MODEL_SLUGS: dict[str, _SlugConfig] = {
     "canary-1b-v2": {
@@ -91,7 +91,7 @@ MODEL_SLUGS: dict[str, _SlugConfig] = {
         "model_asr": "collectiveai/canary-1b-v2-onnx-split-int8",
         "asr_quantization": "static_qdq_v4_pct_excl",
         "asr_decoder_quantization": "dynamic_v1_quint8",
-        "asr_speech_segmentation": "enabled",
+        "asr_vad": "enabled",
         "silero_parameters": TUNED_SILERO_PARAMETERS,
     },
     "parakeet-tdt-0.6b-v3": {
@@ -99,7 +99,7 @@ MODEL_SLUGS: dict[str, _SlugConfig] = {
         "model_asr": "nemo-parakeet-tdt-0.6b-v3",
         "asr_quantization": None,
         "asr_decoder_quantization": None,
-        "asr_speech_segmentation": "enabled",
+        "asr_vad": "enabled",
         "silero_parameters": TUNED_SILERO_PARAMETERS,
     },
     "whisper-large-v3-turbo": {
@@ -107,7 +107,7 @@ MODEL_SLUGS: dict[str, _SlugConfig] = {
         "model_asr": "large-v3-turbo",
         "asr_quantization": None,
         "asr_decoder_quantization": None,
-        "asr_speech_segmentation": "enabled",
+        "asr_vad": "enabled",
         "silero_parameters": TUNED_SILERO_PARAMETERS,
     },
     "whisper-large-v3": {
@@ -115,13 +115,13 @@ MODEL_SLUGS: dict[str, _SlugConfig] = {
         "model_asr": "large-v3",
         "asr_quantization": None,
         "asr_decoder_quantization": None,
-        "asr_speech_segmentation": "disabled",
+        "asr_vad": "disabled",
         "silero_parameters": TUNED_SILERO_PARAMETERS,
     },
 }
 
 RAW_MODEL_SILERO_PARAMETERS = TUNED_SILERO_PARAMETERS
-"""The Silero parameters of a raw ``model_asr`` with Speech Segmentation enabled."""
+"""The Silero parameters of a raw ``model_asr`` with VAD Segmentation enabled."""
 
 DEFAULT_MODEL_SLUG = "canary-1b-v2"
 

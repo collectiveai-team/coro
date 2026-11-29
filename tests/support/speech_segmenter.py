@@ -1,4 +1,4 @@
-"""In-memory Speech Segmenter for the Speech Segmentation tests."""
+"""In-memory Speech Segmenter for the VAD Segmentation tests."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class FixedSpeechSegmenter:
 def serve_whole_input_speech_segmenter(monkeypatch: pytest.MonkeyPatch) -> FixedSpeechSegmenter:
     """Make the Silero builder return a Speech Segmenter whose one Speech Span is the whole input.
 
-    The ASR Adapter that Speech Segmentation wraps then receives each window
+    The ASR Adapter that VAD Segmentation wraps then receives each window
     unchanged, and no test loads Silero or reaches the network.
     """
     segmenter = FixedSpeechSegmenter([(0, sys.maxsize)])

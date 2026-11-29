@@ -417,9 +417,9 @@ setting selects.
 | `fp32-with-quantized-retry` | 4776 MiB | 6786 MiB | 92.6 s |
 | fp32, INT8 step on CUDA | 4734 MiB | 6960 MiB | 100.1 s |
 
-### Speech Segmentation per Model Slug
+### VAD Segmentation per Model Slug
 
-The per-slug defaults of `CORO_ASR_SPEECH_SEGMENTATION` (ADR 0026, #153) come
+The per-slug defaults of `CORO_ASR_VAD` (ADR 0026, #153) come
 from two telephone sets (8 kHz mu-law round trip), 30 s / 2 s ASR Windowing,
 on an RTX 3070 Laptop 8 GB:
 

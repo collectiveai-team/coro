@@ -124,7 +124,7 @@ def fake_mounts(monkeypatch, tmp_path):
 
 @pytest.fixture
 def whole_input_speech_segmenter(monkeypatch) -> FixedSpeechSegmenter:
-    """Serve Speech Segmentation an in-memory Speech Segmenter that keeps each window whole.
+    """Serve VAD Segmentation an in-memory Speech Segmenter that keeps each window whole.
 
     For tests that build the ASR Adapter stack but are not about Speech
     Segmentation, so they pass whichever slugs default to it.

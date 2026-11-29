@@ -1,4 +1,4 @@
-"""Speech Segmentation: each Speech Span of a window is decoded by the wrapped ASR Adapter."""
+"""VAD Segmentation: each Speech Span of a window is decoded by the wrapped ASR Adapter."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import pytest
 
 from coro.audio import BYTES_PER_SAMPLE, SAMPLE_RATE
 from coro.backends.asr.concurrency import AdmissionController
-from coro.backends.asr.speech_segmentation import SpeechSegmentationASRAdapter
+from coro.backends.asr.vad_segmentation import VadSegmentationASRAdapter
 from coro.core.models import TranscriptToken
 from coro.core.prompt import PROMPT_CHAR_LIMIT
 from coro.pipelines.windowing import ASRWindowing
@@ -70,8 +70,8 @@ class ResolvingASR(SpanASR):
         return (language or self.fallback_language).split("-")[0]
 
 
-def _wrap(inner, spans: list[tuple[int, int]]) -> SpeechSegmentationASRAdapter:
-    return SpeechSegmentationASRAdapter(inner, speech_segmenter=FixedSpeechSegmenter(spans))
+def _wrap(inner, spans: list[tuple[int, int]]) -> VadSegmentationASRAdapter:
+    return VadSegmentationASRAdapter(inner, speech_segmenter=FixedSpeechSegmenter(spans))
 
 
 @pytest.mark.asyncio
@@ -152,7 +152,7 @@ async def test_a_serialized_adapter_decodes_several_spans_of_concurrent_windows(
 
 
 @pytest.mark.asyncio
-async def test_disabled_speech_segmentation_calls_the_adapter_once_with_the_whole_window():
+async def test_disabled_vad_segmentation_calls_the_adapter_once_with_the_whole_window():
     inner = SpanASR()
 
     await ASRWindowing(window_seconds=30.0, overlap_seconds=2.0).transcribe_pcm(WINDOW, asr=inner)
@@ -161,7 +161,7 @@ async def test_disabled_speech_segmentation_calls_the_adapter_once_with_the_whol
 
 
 @pytest.mark.asyncio
-async def test_asr_windowing_through_speech_segmentation_places_tokens_on_the_audio_timeline():
+async def test_asr_windowing_through_vad_segmentation_places_tokens_on_the_audio_timeline():
     inner = SpanASR()
     adapter = _wrap(inner, [(16000, 24000)])
 

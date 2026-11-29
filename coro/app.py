@@ -137,7 +137,7 @@ async def _warm_up(
     # Warmup runs beneath the ASR window cache: its whole purpose is to prove
     # the model loads and runs, and a cached warmup would let readiness report
     # success on every start after the first without anything having been
-    # loaded. Speech Segmentation stays, so warmup also loads its Speech Segmenter.
+    # loaded. VAD Segmentation stays, so warmup also loads its Speech Segmenter.
     warmup_pipeline = build_pipeline(
         settings,
         asr=bypass_window_cache(asr_adapter),

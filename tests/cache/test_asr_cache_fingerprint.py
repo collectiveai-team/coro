@@ -91,7 +91,7 @@ def test_decoder_quantization_is_a_no_op_for_a_provider_that_ignores_it():
     ) == _fingerprint(backend_asr="onnx-asr")
 
 
-def test_the_onnx_vad_alias_changes_the_fingerprint_through_speech_segmentation():
+def test_the_onnx_vad_alias_changes_the_fingerprint_through_vad_segmentation():
     enabled = _fingerprint(backend_asr="onnx-asr", asr_onnx_vad="enabled")
     assert enabled != _fingerprint(backend_asr="onnx-asr")
     assert (
@@ -101,7 +101,7 @@ def test_the_onnx_vad_alias_changes_the_fingerprint_through_speech_segmentation(
 
 
 def test_an_onnx_vad_alias_without_effect_does_not_change_the_fingerprint():
-    """The aliases only feed asr_speech_segmentation; a disabled one is not recorded."""
+    """The aliases only feed asr_vad; a disabled one is not recorded."""
     assert _fingerprint(asr_onnx_vad="disabled", asr_onnx_vad_threshold=0.7) == _fingerprint()
 
 
@@ -268,7 +268,7 @@ def test_cuda_decoder_step_is_a_no_op_on_cpu():
     assert _fingerprint(**canary, asr_cuda_decoder_step="quantized") == _fingerprint(**canary)
 
 
-# MARK: Speech Segmentation (ADR 0026)
+# MARK: VAD Segmentation (ADR 0026)
 def _slug_fingerprint(**overrides) -> str:
     settings = ServerSettings(_env_file=None, asr_device="cpu", **overrides)
     return asr_fingerprint(settings, honours_prompt=False)
@@ -282,17 +282,15 @@ def _slug_fingerprint(**overrides) -> str:
         {"model_asr": "whisper-large-v3-turbo"},
     ],
 )
-def test_an_enabled_slug_default_matches_its_explicit_speech_segmentation(overrides):
-    assert _slug_fingerprint(**overrides) == _slug_fingerprint(
-        **overrides, asr_speech_segmentation="enabled"
-    )
+def test_an_enabled_slug_default_matches_its_explicit_vad_segmentation(overrides):
+    assert _slug_fingerprint(**overrides) == _slug_fingerprint(**overrides, asr_vad="enabled")
 
 
 @pytest.mark.parametrize(
     ("overrides", "raw"),
     [
         (
-            {"model_asr": "canary-1b-v2", "asr_speech_segmentation": "disabled"},
+            {"model_asr": "canary-1b-v2", "asr_vad": "disabled"},
             {
                 "backend_asr": "onnx-canary-split",
                 "model_asr": "collectiveai/canary-1b-v2-onnx-split-int8",
@@ -307,11 +305,11 @@ def test_an_enabled_slug_default_matches_its_explicit_speech_segmentation(overri
     ],
 )
 def test_a_disabled_slug_keeps_the_fingerprint_of_its_raw_configuration(overrides, raw):
-    """canary-1b-v2 without Speech Segmentation keeps the key it had before issue 06b."""
+    """canary-1b-v2 without VAD Segmentation keeps the key it had before issue 06b."""
     assert _slug_fingerprint(**overrides) == _slug_fingerprint(**raw)
 
 
-def test_speech_segmentation_disabled_records_no_key_of_its_own():
+def test_vad_segmentation_disabled_records_no_key_of_its_own():
     components = fingerprint_components(_settings(), honours_prompt=False)
     names = [name for name, _ in components.provider_settings]
 
@@ -325,11 +323,11 @@ def test_parakeet_records_every_tuned_silero_parameter():
     recorded = dict(components.provider_settings)
 
     assert "asr_onnx_vad" not in recorded
-    assert recorded["asr_speech_segmentation"] == "enabled"
-    assert recorded["asr_speech_segmentation_threshold"] == pytest.approx(0.35, abs=1e-9)
-    assert recorded["asr_speech_segmentation_speech_pad_ms"] == pytest.approx(300.0, abs=1e-9)
-    assert recorded["asr_speech_segmentation_max_span_seconds"] == pytest.approx(28.0, abs=1e-9)
-    assert recorded["asr_speech_segmentation_merge_gap_seconds"] == pytest.approx(2.0, abs=1e-9)
+    assert recorded["asr_vad"] == "enabled"
+    assert recorded["asr_vad_threshold"] == pytest.approx(0.35, abs=1e-9)
+    assert recorded["asr_vad_speech_pad_ms"] == pytest.approx(300.0, abs=1e-9)
+    assert recorded["asr_vad_max_span_seconds"] == pytest.approx(28.0, abs=1e-9)
+    assert recorded["asr_vad_merge_gap_seconds"] == pytest.approx(2.0, abs=1e-9)
 
 
 @pytest.mark.parametrize(
@@ -358,11 +356,11 @@ def test_each_silero_parameter_separates_window_caches(field, monkeypatch):
     [
         {"asr_onnx_vad": "enabled"},
         {"asr_onnx_vad": "enabled", "asr_onnx_vad_threshold": 0.35},
-        {"asr_speech_segmentation": "enabled"},
-        {"asr_speech_segmentation": "enabled", "asr_speech_segmentation_threshold": 0.35},
+        {"asr_vad": "enabled"},
+        {"asr_vad": "enabled", "asr_vad_threshold": 0.35},
     ],
 )
-def test_parakeet_has_one_key_however_speech_segmentation_is_set(overrides):
+def test_parakeet_has_one_key_however_vad_segmentation_is_set(overrides):
     raw = {"backend_asr": "onnx-asr", "model_asr": "nemo-parakeet-tdt-0.6b-v3"}
 
     assert _slug_fingerprint(**raw, **overrides) == _slug_fingerprint(
@@ -370,35 +368,35 @@ def test_parakeet_has_one_key_however_speech_segmentation_is_set(overrides):
     )
 
 
-def test_parakeet_keys_change_from_the_configuration_without_speech_segmentation():
+def test_parakeet_keys_change_from_the_configuration_without_vad_segmentation():
     without = _slug_fingerprint(backend_asr="onnx-asr", model_asr="nemo-parakeet-tdt-0.6b-v3")
     assert _slug_fingerprint(model_asr="parakeet-tdt-0.6b-v3") != without
 
 
-# MARK: Speech Segmentation ASR Adapter (#153, issue 04a)
-def test_the_speech_segmentation_adapter_records_its_setting_threshold_and_onnx_asr_version():
+# MARK: VAD Segmentation ASR Adapter (#153, issue 04a)
+def test_the_vad_segmentation_adapter_records_its_setting_threshold_and_onnx_asr_version():
     components = fingerprint_components(
         ServerSettings(
             _env_file=None,
             model_asr="whisper-large-v3-turbo",
-            asr_speech_segmentation="enabled",
-            asr_speech_segmentation_threshold=0.4,
+            asr_vad="enabled",
+            asr_vad_threshold=0.4,
         ),
         honours_prompt=True,
     )
     recorded = dict(components.provider_settings)
 
-    assert recorded["asr_speech_segmentation"] == "enabled"
-    assert recorded["asr_speech_segmentation_threshold"] == pytest.approx(0.4, abs=1e-9)
+    assert recorded["asr_vad"] == "enabled"
+    assert recorded["asr_vad_threshold"] == pytest.approx(0.4, abs=1e-9)
     assert recorded["asr_speech_segmenter"].startswith("silero onnx-asr ")
 
 
-def test_the_speech_segmentation_threshold_separates_window_caches():
+def test_the_vad_segmentation_threshold_separates_window_caches():
     def fingerprint(threshold: float) -> str:
         return _slug_fingerprint(
             model_asr="whisper-large-v3-turbo",
-            asr_speech_segmentation="enabled",
-            asr_speech_segmentation_threshold=threshold,
+            asr_vad="enabled",
+            asr_vad_threshold=threshold,
         )
 
     assert fingerprint(0.4) != fingerprint(0.5)
@@ -408,23 +406,23 @@ def test_the_speech_segmentation_threshold_separates_window_caches():
     "overrides",
     [
         {"model_asr": "whisper-large-v3"},
-        {"model_asr": "canary-1b-v2", "asr_speech_segmentation": "disabled"},
-        {"model_asr": "parakeet-tdt-0.6b-v3", "asr_speech_segmentation": "disabled"},
+        {"model_asr": "canary-1b-v2", "asr_vad": "disabled"},
+        {"model_asr": "parakeet-tdt-0.6b-v3", "asr_vad": "disabled"},
         {"backend_asr": "onnx-asr", "model_asr": "m"},
     ],
 )
-def test_no_speech_segmentation_key_without_the_speech_segmentation_adapter(overrides):
+def test_no_vad_segmentation_key_without_the_vad_segmentation_adapter(overrides):
     components = fingerprint_components(
         ServerSettings(_env_file=None, asr_device="cpu", **overrides), honours_prompt=False
     )
     names = {name for name, _ in components.provider_settings}
 
     assert not names & {
-        "asr_speech_segmentation",
-        "asr_speech_segmentation_threshold",
-        "asr_speech_segmentation_speech_pad_ms",
-        "asr_speech_segmentation_max_span_seconds",
-        "asr_speech_segmentation_merge_gap_seconds",
+        "asr_vad",
+        "asr_vad_threshold",
+        "asr_vad_speech_pad_ms",
+        "asr_vad_max_span_seconds",
+        "asr_vad_merge_gap_seconds",
         "asr_speech_segmenter",
     }
 
@@ -435,9 +433,9 @@ def test_no_speech_segmentation_key_without_the_speech_segmentation_adapter(over
         ({"model_asr": "parakeet-tdt-0.6b-v3"}, True),
         ({"model_asr": "whisper-large-v3-turbo"}, True),
         ({"model_asr": "canary-1b-v2"}, True),
-        ({"model_asr": "canary-1b-v2", "asr_speech_segmentation": "disabled"}, False),
+        ({"model_asr": "canary-1b-v2", "asr_vad": "disabled"}, False),
         ({"model_asr": "whisper-large-v3"}, False),
-        ({"model_asr": "parakeet-tdt-0.6b-v3", "asr_speech_segmentation": "disabled"}, False),
+        ({"model_asr": "parakeet-tdt-0.6b-v3", "asr_vad": "disabled"}, False),
     ],
 )
 def test_the_speech_span_filter_rule_separates_only_segmented_window_caches(
@@ -451,7 +449,7 @@ def test_the_speech_span_filter_rule_separates_only_segmented_window_caches(
     assert (_slug_fingerprint(**overrides) != before) == changes_key
 
 
-def test_enabling_the_speech_segmentation_adapter_changes_the_fingerprint():
-    assert _slug_fingerprint(
-        model_asr="whisper-large-v3", asr_speech_segmentation="enabled"
-    ) != _slug_fingerprint(model_asr="whisper-large-v3")
+def test_enabling_the_vad_segmentation_adapter_changes_the_fingerprint():
+    assert _slug_fingerprint(model_asr="whisper-large-v3", asr_vad="enabled") != _slug_fingerprint(
+        model_asr="whisper-large-v3"
+    )

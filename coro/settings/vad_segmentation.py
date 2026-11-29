@@ -1,4 +1,4 @@
-"""Resolution of Speech Segmentation and its deprecated onnx-asr VAD aliases (ADR 0026)."""
+"""Resolution of VAD Segmentation and its deprecated onnx-asr VAD aliases (ADR 0026)."""
 
 from __future__ import annotations
 
@@ -9,57 +9,57 @@ from coro.settings.selection import (
     RAW_MODEL_SILERO_PARAMETERS,
     OnnxVadSelector,
     SileroParameters,
-    SpeechSegmentationMode,
-    SpeechSegmentationSelector,
+    VadSegmentationMode,
+    VadSegmentationSelector,
 )
 
 if TYPE_CHECKING:
     from coro.settings.server import ServerSettings
 
-# Each deprecated onnx-asr VAD setting and the Speech Segmentation setting it is an alias of.
+# Each deprecated onnx-asr VAD setting and the VAD Segmentation setting it is an alias of.
 ONNX_VAD_ALIASES: tuple[tuple[str, str], ...] = (
-    ("asr_onnx_vad", "asr_speech_segmentation"),
-    ("asr_onnx_vad_threshold", "asr_speech_segmentation_threshold"),
+    ("asr_onnx_vad", "asr_vad"),
+    ("asr_onnx_vad_threshold", "asr_vad_threshold"),
 )
 
 
 @dataclass(frozen=True)
-class SpeechSegmentationResolution:
-    """The resolved Speech Segmentation setting and the Silero parameters it uses."""
+class VadSegmentationResolution:
+    """The resolved VAD Segmentation setting and the Silero parameters it uses."""
 
-    speech_segmentation: SpeechSegmentationMode
+    vad_segmentation: VadSegmentationMode
     silero_parameters: SileroParameters
 
     @property
-    def speech_segmentation_threshold(self) -> float:
+    def vad_segmentation_threshold(self) -> float:
         """The resolved Silero speech probability threshold."""
         return self.silero_parameters.threshold
 
 
-def resolve_speech_segmentation(
+def resolve_vad_segmentation(
     *,
-    requested: SpeechSegmentationSelector,
+    requested: VadSegmentationSelector,
     threshold: float,
-    slug_default: SpeechSegmentationMode | None,
+    slug_default: VadSegmentationMode | None,
     slug_parameters: SileroParameters | None,
     backend_asr: str,
     asr_onnx_vad: OnnxVadSelector,
     asr_onnx_vad_threshold: float | None,
     explicit_fields: frozenset[str],
-) -> SpeechSegmentationResolution:
+) -> VadSegmentationResolution:
     """Resolve ``auto``, the Silero parameters and the deprecated onnx-asr VAD aliases.
 
     ``auto`` takes the slug's default, or ``disabled`` for a raw ``model_asr``.
     The Silero parameters are the slug's, or ``RAW_MODEL_SILERO_PARAMETERS``
     for a raw ``model_asr``; an operator-set threshold replaces theirs. On the
     ``onnx-asr`` backend, ``asr_onnx_vad`` and ``asr_onnx_vad_threshold`` are
-    aliases of ``asr_speech_segmentation`` and its threshold: each applies
+    aliases of ``asr_vad`` and its threshold: each applies
     only when the operator set it and did not set the new setting. Other
     backends ignore the aliases.
 
     Args:
-        requested: The ``asr_speech_segmentation`` value before resolution.
-        threshold: The ``asr_speech_segmentation_threshold`` value.
+        requested: The ``asr_vad`` value before resolution.
+        threshold: The ``asr_vad_threshold`` value.
         slug_default: The Model Slug's default, ``None`` for a raw ``model_asr``.
         slug_parameters: The Model Slug's Silero parameters, ``None`` for a raw
             ``model_asr``.
@@ -73,12 +73,12 @@ def resolve_speech_segmentation(
 
     """
     onnx_asr = backend_asr == "onnx-asr"
-    selector: SpeechSegmentationSelector = requested
+    selector: VadSegmentationSelector = requested
     if onnx_asr and _alias_applies("asr_onnx_vad", explicit_fields):
         selector = asr_onnx_vad
-    mode: SpeechSegmentationMode = (slug_default or "disabled") if selector == "auto" else selector
+    mode: VadSegmentationMode = (slug_default or "disabled") if selector == "auto" else selector
     parameters = slug_parameters or RAW_MODEL_SILERO_PARAMETERS
-    if "asr_speech_segmentation_threshold" in explicit_fields:
+    if "asr_vad_threshold" in explicit_fields:
         parameters = replace(parameters, threshold=threshold)
     elif (
         onnx_asr
@@ -86,7 +86,7 @@ def resolve_speech_segmentation(
         and asr_onnx_vad_threshold is not None
     ):
         parameters = replace(parameters, threshold=asr_onnx_vad_threshold)
-    return SpeechSegmentationResolution(mode, parameters)
+    return VadSegmentationResolution(mode, parameters)
 
 
 def _alias_applies(alias: str, explicit_fields: frozenset[str]) -> bool:
@@ -120,6 +120,6 @@ def onnx_vad_alias_warnings(settings: ServerSettings) -> list[str]:
     return messages
 
 
-def speech_segmentation_wraps_adapter(settings: ServerSettings) -> bool:
-    """Return whether the Speech Segmentation ASR Adapter wraps the backend adapter."""
-    return settings.asr_speech_segmentation == "enabled"
+def vad_segmentation_wraps_adapter(settings: ServerSettings) -> bool:
+    """Return whether the VAD Segmentation ASR Adapter wraps the backend adapter."""
+    return settings.asr_vad == "enabled"

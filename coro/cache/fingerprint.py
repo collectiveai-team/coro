@@ -40,7 +40,7 @@ from coro.backends.asr.onnx_canary_split_retry import CANARY_DECODER_RETRY_REVIS
 from coro.backends.asr.silero_segmenter import SPEECH_SPAN_FILTER_REVISION
 from coro.cache.language_key import normalise_language
 from coro.settings.host import host_environment
-from coro.settings.speech_segmentation import speech_segmentation_wraps_adapter
+from coro.settings.vad_segmentation import vad_segmentation_wraps_adapter
 from coro.settings.selection import (
     DEFAULT_CANARY_ALIGNMENT_MODEL,
     DEFAULT_OVERLAP_SECONDS,
@@ -63,10 +63,10 @@ costs one recomputation rather than a wrong answer.
 # leakage-warning table: the concurrency knobs there are honoured but cannot
 # change a prediction (determinism under concurrency was measured), so including
 # them would cost hit rate for no correctness gain.
-# Speech Segmentation has no entry here: _speech_segmentation_identity records
-# it while the Speech Segmentation ASR Adapter wraps the backend, so a disabled
-# configuration keeps the key it had before Speech Segmentation existed. The
-# deprecated asr_onnx_vad settings only feed asr_speech_segmentation.
+# VAD Segmentation has no entry here: _vad_segmentation_identity records
+# it while the VAD Segmentation ASR Adapter wraps the backend, so a disabled
+# configuration keeps the key it had before VAD Segmentation existed. The
+# deprecated asr_onnx_vad settings only feed asr_vad.
 PREDICTION_AFFECTING_SETTINGS: tuple[tuple[str, frozenset[str]], ...] = (
     ("asr_compute_type", frozenset({"faster-whisper"})),
     ("asr_quantization", frozenset({"onnx-asr", "onnx-parakeet-prompt", "onnx-canary-split"})),
@@ -269,7 +269,7 @@ def fingerprint_components(
                 if provider in honouring_providers
             ),
             *_cuda_decoder_step_identity(settings, device),
-            *_speech_segmentation_identity(settings),
+            *_vad_segmentation_identity(settings),
         ),
     )
 
@@ -286,23 +286,23 @@ def _cuda_decoder_step_identity(
     return (("asr_cuda_decoder_step", step),)
 
 
-def _speech_segmentation_identity(
+def _vad_segmentation_identity(
     settings: ServerSettings,
 ) -> tuple[tuple[str, str | float], ...]:
-    """Identify the Speech Segmentation ASR Adapter; empty when it does not wrap the backend.
+    """Identify the VAD Segmentation ASR Adapter; empty when it does not wrap the backend.
 
     Every Silero parameter is recorded, so Speech Spans found with different
     parameters never share a key.
     """
-    if not speech_segmentation_wraps_adapter(settings):
+    if not vad_segmentation_wraps_adapter(settings):
         return ()
     parameters = settings.silero_parameters
     return (
-        ("asr_speech_segmentation", "enabled"),
-        ("asr_speech_segmentation_threshold", parameters.threshold),
-        ("asr_speech_segmentation_speech_pad_ms", parameters.speech_pad_ms),
-        ("asr_speech_segmentation_max_span_seconds", parameters.max_span_seconds),
-        ("asr_speech_segmentation_merge_gap_seconds", parameters.merge_gap_seconds),
+        ("asr_vad", "enabled"),
+        ("asr_vad_threshold", parameters.threshold),
+        ("asr_vad_speech_pad_ms", parameters.speech_pad_ms),
+        ("asr_vad_max_span_seconds", parameters.max_span_seconds),
+        ("asr_vad_merge_gap_seconds", parameters.merge_gap_seconds),
         ("asr_speech_segmenter", f"silero onnx-asr {_module_version('onnx-asr')}"),
         ("asr_speech_span_filter", f"r{SPEECH_SPAN_FILTER_REVISION}"),
     )

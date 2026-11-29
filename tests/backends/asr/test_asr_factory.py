@@ -287,7 +287,7 @@ def test_build_emits_the_ignored_setting_warning(caplog):
     assert "CORO_ASR_COMPUTE_TYPE" in caplog.text
 
 
-# MARK: Speech Segmentation (ADR 0026)
+# MARK: VAD Segmentation (ADR 0026)
 @pytest.mark.parametrize(
     "overrides",
     [
@@ -295,12 +295,12 @@ def test_build_emits_the_ignored_setting_warning(caplog):
         {"backend_asr": "onnx-asr", "model_asr": "m", "asr_onnx_vad": "enabled"},
     ],
 )
-def test_onnx_asr_with_speech_segmentation_gets_no_vad_option(overrides):
+def test_onnx_asr_with_vad_segmentation_gets_no_vad_option(overrides):
     settings = ServerSettings(_env_file=None, **overrides)
 
     options = _build(settings).options
 
-    assert settings.asr_speech_segmentation == "enabled"
+    assert settings.asr_vad == "enabled"
     assert set(options) == {"device", "quantization", "max_concurrency", "max_queue_depth"}
 
 
@@ -326,13 +326,11 @@ def test_on_onnx_asr_the_alias_builds_like_the_new_setting_and_logs_the_deprecat
     alias = ServerSettings(
         _env_file=None, backend_asr="onnx-asr", model_asr="m", asr_onnx_vad="enabled"
     )
-    new = ServerSettings(
-        _env_file=None, backend_asr="onnx-asr", model_asr="m", asr_speech_segmentation="enabled"
-    )
+    new = ServerSettings(_env_file=None, backend_asr="onnx-asr", model_asr="m", asr_vad="enabled")
 
     assert _build_logging(alias, caplog) == _build(new)
     assert "CORO_ASR_ONNX_VAD is deprecated" in caplog.text
-    assert "CORO_ASR_SPEECH_SEGMENTATION" in caplog.text
+    assert "CORO_ASR_VAD" in caplog.text
 
 
 def test_the_alias_threshold_logs_its_own_deprecation(caplog):
@@ -344,13 +342,13 @@ def test_the_alias_threshold_logs_its_own_deprecation(caplog):
 
     _build_logging(settings, caplog)
 
-    assert settings.asr_speech_segmentation_threshold == pytest.approx(0.3, abs=1e-9)
+    assert settings.asr_vad_threshold == pytest.approx(0.3, abs=1e-9)
     assert "CORO_ASR_ONNX_VAD_THRESHOLD is deprecated" in caplog.text
 
 
 def test_the_new_setting_builds_without_a_deprecation(caplog):
     settings = ServerSettings(
-        _env_file=None, backend_asr="onnx-asr", model_asr="m", asr_speech_segmentation="enabled"
+        _env_file=None, backend_asr="onnx-asr", model_asr="m", asr_vad="enabled"
     )
 
     _build_logging(settings, caplog)
@@ -364,33 +362,33 @@ def test_when_both_are_set_the_new_setting_wins_and_the_warning_names_both(caplo
         backend_asr="onnx-asr",
         model_asr="m",
         asr_onnx_vad="enabled",
-        asr_speech_segmentation="disabled",
+        asr_vad="disabled",
     )
 
     _build_logging(settings, caplog)
 
-    assert "CORO_ASR_ONNX_VAD and CORO_ASR_SPEECH_SEGMENTATION are both set" in caplog.text
+    assert "CORO_ASR_ONNX_VAD and CORO_ASR_VAD are both set" in caplog.text
 
 
 @pytest.mark.parametrize(
     ("overrides", "provider"),
     [
         ({"model_asr": "whisper-large-v3"}, "faster-whisper"),
-        ({"model_asr": "canary-1b-v2", "asr_speech_segmentation": "disabled"}, "onnx-canary-split"),
+        ({"model_asr": "canary-1b-v2", "asr_vad": "disabled"}, "onnx-canary-split"),
     ],
 )
 def test_on_other_backends_the_alias_is_ignored_with_a_warning(overrides, provider, caplog):
     settings = ServerSettings(_env_file=None, **overrides, asr_onnx_vad="enabled")
 
     assert _build_logging(settings, caplog).provider == provider
-    assert settings.asr_speech_segmentation == "disabled"
+    assert settings.asr_vad == "disabled"
     assert f"CORO_ASR_ONNX_VAD='enabled' is ignored by the '{provider}'" in caplog.text
     assert "deprecated" not in caplog.text
 
 
-def test_the_speech_segmentation_threshold_is_honoured_by_every_backend():
+def test_the_vad_segmentation_threshold_is_honoured_by_every_backend():
     settings = ServerSettings(
-        _env_file=None, model_asr="whisper-large-v3-turbo", asr_speech_segmentation_threshold=0.4
+        _env_file=None, model_asr="whisper-large-v3-turbo", asr_vad_threshold=0.4
     )
     assert warn_ignored_asr_settings(settings) == []
 

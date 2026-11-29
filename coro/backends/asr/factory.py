@@ -127,7 +127,7 @@ def warn_deprecated_asr_settings(settings: ServerSettings) -> list[str]:
         The logged deprecation messages.
 
     """
-    from coro.settings.speech_segmentation import onnx_vad_alias_warnings
+    from coro.settings.vad_segmentation import onnx_vad_alias_warnings
 
     messages = onnx_vad_alias_warnings(settings)
     for message in messages:
@@ -185,7 +185,7 @@ def build_asr_adapter(
         settings: Server Startup Selection providing the ASR Backend Provider,
             ASR Model Selection, and provider-specific options.
         load_builder: Returns the adapter builder of a provider.
-        speech_segmenter: The Speech Segmenter of Speech Segmentation, when it
+        speech_segmenter: The Speech Segmenter of VAD Segmentation, when it
             is enabled. ``onnx-canary-split`` reuses it for its decoder retry
             instead of loading a second one.
 
@@ -277,12 +277,12 @@ def build_asr_adapter_stack(settings: ServerSettings, *, lazy: bool = False) -> 
             Segmenter until the first window that actually misses the cache.
 
     Returns:
-        An ASR Adapter, possibly wrapped by Speech Segmentation and by a
+        An ASR Adapter, possibly wrapped by VAD Segmentation and by a
         ``CachingASRAdapter``.
 
     """
-    from coro.backends.asr.speech_segmentation import (
-        SpeechSegmentationASRAdapter,
+    from coro.backends.asr.vad_segmentation import (
+        VadSegmentationASRAdapter,
         build_speech_segmenter,
     )
 
@@ -293,7 +293,7 @@ def build_asr_adapter_stack(settings: ServerSettings, *, lazy: bool = False) -> 
         settings, lazy=lazy, honours_prompt=honours_prompt, speech_segmenter=speech_segmenter
     )
     if speech_segmenter is not None:
-        inner = SpeechSegmentationASRAdapter(inner, speech_segmenter=speech_segmenter)
+        inner = VadSegmentationASRAdapter(inner, speech_segmenter=speech_segmenter)
     if settings.asr_cache != "enabled":
         return inner
     return _with_window_cache(settings, inner, honours_prompt=honours_prompt)

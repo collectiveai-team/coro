@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from coro.backends.asr.factory import PROVIDER_HONOURS_PROMPT, LazyASRAdapter
-from coro.backends.asr.speech_segmentation import SpeechSegmentationASRAdapter
+from coro.backends.asr.vad_segmentation import VadSegmentationASRAdapter
 from coro.cache.adapter import (
     CachingASRAdapter,
     adapter_honours_prompt,
@@ -281,13 +281,13 @@ def test_unwrapping_an_undecorated_adapter_returns_it_unchanged():
 
 def test_unwrapping_follows_every_wrapper_down_to_the_backend_adapter(store):
     inner = _RecordingASR()
-    segmented = SpeechSegmentationASRAdapter(inner, speech_segmenter=FixedSpeechSegmenter([]))
+    segmented = VadSegmentationASRAdapter(inner, speech_segmenter=FixedSpeechSegmenter([]))
 
     assert unwrap_asr_adapter(_cached(segmented, store)) is inner
 
 
-def test_bypassing_the_window_cache_keeps_speech_segmentation(store):
-    segmented = SpeechSegmentationASRAdapter(
+def test_bypassing_the_window_cache_keeps_vad_segmentation(store):
+    segmented = VadSegmentationASRAdapter(
         _RecordingASR(), speech_segmenter=FixedSpeechSegmenter([])
     )
 

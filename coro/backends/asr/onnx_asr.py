@@ -215,7 +215,7 @@ def build_onnx_asr_adapter(
 ) -> OnnxAsrASRAdapter:
     """Construct and return an OnnxAsrASRAdapter.
 
-    Speech Segmentation is not done here: the Speech Segmentation ASR Adapter
+    VAD Segmentation is not done here: the VAD Segmentation ASR Adapter
     wraps this adapter when it is enabled (ADR 0026).
 
     Args:

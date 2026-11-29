@@ -33,7 +33,7 @@ def unwrap_asr_adapter(adapter: ASRAdapter) -> ASRAdapter:
     """Return the adapter beneath every wrapper that exposes ``inner``.
 
     ``/metrics`` and the live socket's language check use this to reach the
-    backend adapter beneath the ASR window cache and Speech Segmentation.
+    backend adapter beneath the ASR window cache and VAD Segmentation.
 
     Args:
         adapter: An ASR Adapter, possibly wrapped.

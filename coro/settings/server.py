@@ -25,10 +25,10 @@ from coro.settings.selection import (
     OnnxVadSelector,
     PipelineSelector,
     SileroParameters,
-    SpeechSegmentationSelector,
+    VadSegmentationSelector,
 )
 from coro.settings.cache import ASRCacheSettings
-from coro.settings.speech_segmentation import resolve_speech_segmentation
+from coro.settings.vad_segmentation import resolve_vad_segmentation
 from coro.settings.windowing import ASRWindowSettings
 
 
@@ -125,31 +125,31 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
         "only consult it when detection never yields a language. Server Warmup "
         "also passes it explicitly.",
     )
-    asr_speech_segmentation: SpeechSegmentationSelector = Field(
+    asr_vad: VadSegmentationSelector = Field(
         default="auto",
-        description="Speech Segmentation: decode only the speech of each ASR Windowing "
+        description="VAD Segmentation: decode only the speech of each ASR Windowing "
         "window. 'auto' follows the Model Slug (enabled for parakeet-tdt-0.6b-v3 and "
         "whisper-large-v3-turbo, disabled for the other slugs and for a raw "
         "model_asr). Applies to every backend. "
         "Holds the resolved value, never 'auto', after validation. "
         "See ADR 0026.",
     )
-    asr_speech_segmentation_threshold: float = Field(
+    asr_vad_threshold: float = Field(
         default=TUNED_SILERO_PARAMETERS.threshold,
-        description="Silero speech probability threshold for Speech Segmentation. When "
+        description="Silero speech probability threshold for VAD Segmentation. When "
         "not set, the Model Slug's threshold applies (0.35 for every slug and for a raw "
         "model_asr). Holds the resolved value after validation.",
     )
     asr_onnx_vad: OnnxVadSelector = Field(
         default="disabled",
-        description="Deprecated alias of asr_speech_segmentation on the onnx-asr "
-        "backend, used only when asr_speech_segmentation is not set; ignored by every "
+        description="Deprecated alias of asr_vad on the onnx-asr "
+        "backend, used only when asr_vad is not set; ignored by every "
         "other backend. "
         "See ADR 0026.",
     )
     asr_onnx_vad_threshold: float | None = Field(
         default=None,
-        description="Deprecated alias of asr_speech_segmentation_threshold on the "
+        description="Deprecated alias of asr_vad_threshold on the "
         "onnx-asr backend, used only when that threshold is not set.",
     )
     backend_diarization: DiarizationBackendProvider = Field(
@@ -267,7 +267,7 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
     # Derived Defaults ------------------------------------------------------
     @model_validator(mode="after")
     def resolve_model_slug(self) -> ServerSettings:
-        """Resolve model_asr's slug into backend, model, quantization and Speech Segmentation.
+        """Resolve model_asr's slug into backend, model, quantization and VAD Segmentation.
 
         Precedence: an operator-set value always wins over the slug's own
         default; the slug only fills fields the operator left unset. A
@@ -309,24 +309,24 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
         if self.asr_decoder_quantization == FP32_QUANTIZATION_SENTINEL:
             self.asr_decoder_quantization = None
 
-        resolution = resolve_speech_segmentation(
-            requested=self.asr_speech_segmentation,
-            threshold=self.asr_speech_segmentation_threshold,
-            slug_default=slug["asr_speech_segmentation"] if slug is not None else None,
+        resolution = resolve_vad_segmentation(
+            requested=self.asr_vad,
+            threshold=self.asr_vad_threshold,
+            slug_default=slug["asr_vad"] if slug is not None else None,
             slug_parameters=slug["silero_parameters"] if slug is not None else None,
             backend_asr=self.backend_asr,
             asr_onnx_vad=self.asr_onnx_vad,
             asr_onnx_vad_threshold=self.asr_onnx_vad_threshold,
             explicit_fields=self._explicit_fields,
         )
-        self.asr_speech_segmentation = resolution.speech_segmentation
-        self.asr_speech_segmentation_threshold = resolution.speech_segmentation_threshold
+        self.asr_vad = resolution.vad_segmentation
+        self.asr_vad_threshold = resolution.vad_segmentation_threshold
         self._silero_parameters = resolution.silero_parameters
         return self
 
     @property
     def silero_parameters(self) -> SileroParameters:
-        """The Silero parameters of Speech Segmentation, from the slug and the threshold."""
+        """The Silero parameters of VAD Segmentation, from the slug and the threshold."""
         return self._silero_parameters
 
     @model_validator(mode="after")

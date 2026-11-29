@@ -1,4 +1,4 @@
-"""Speech Segmentation inside the ASR Adapter stack that ``build_asr_adapter_stack`` builds.
+"""VAD Segmentation inside the ASR Adapter stack that ``build_asr_adapter_stack`` builds.
 
 The backend adapter and the Silero builder are replaced with in-memory ones, so
 no model loads.
@@ -16,7 +16,7 @@ from coro.backends.asr import factory as asr_factory
 from coro.backends.asr import silero_segmenter
 from coro.backends.asr.factory import LazyASRAdapter, build_asr_adapter_stack
 from coro.backends.asr.lazy_adapter import LazyBatchASRAdapter
-from coro.backends.asr.speech_segmentation import SpeechSegmentationASRAdapter
+from coro.backends.asr.vad_segmentation import VadSegmentationASRAdapter
 from coro.cache.adapter import CachingASRAdapter
 from coro.core.models import TranscriptToken
 from coro.settings import ServerSettings
@@ -27,7 +27,7 @@ from support.speech_segmenter import FixedSpeechSegmenter
 PCM = b"\x00\x00" * 16000
 WHISPER_WITH_SEGMENTATION = {
     "model_asr": "whisper-large-v3-turbo",
-    "asr_speech_segmentation": "enabled",
+    "asr_vad": "enabled",
 }
 
 
@@ -72,7 +72,7 @@ def _settings(tmp_path, **overrides) -> ServerSettings:
     return ServerSettings(_env_file=None, asr_cache_dir=str(tmp_path / "cache"), **overrides)
 
 
-def test_the_stack_is_cache_then_speech_segmentation_then_lazy_then_backend(
+def test_the_stack_is_cache_then_vad_segmentation_then_lazy_then_backend(
     tmp_path, segmenters, backend, undetectable_filesystem
 ):
     settings = _settings(tmp_path, asr_cache="enabled", **WHISPER_WITH_SEGMENTATION)
@@ -80,7 +80,7 @@ def test_the_stack_is_cache_then_speech_segmentation_then_lazy_then_backend(
     stack = build_asr_adapter_stack(settings, lazy=True)
 
     assert isinstance(stack, CachingASRAdapter)
-    assert isinstance(stack.inner, SpeechSegmentationASRAdapter)
+    assert isinstance(stack.inner, VadSegmentationASRAdapter)
     assert isinstance(stack.inner.inner, LazyASRAdapter)
 
 
@@ -88,7 +88,7 @@ def test_silero_runs_on_cpu_with_the_configured_threshold(tmp_path, segmenters, 
     settings = _settings(
         tmp_path,
         asr_device="cuda",
-        asr_speech_segmentation_threshold=0.3,
+        asr_vad_threshold=0.3,
         **WHISPER_WITH_SEGMENTATION,
     )
 
@@ -99,9 +99,7 @@ def test_silero_runs_on_cpu_with_the_configured_threshold(tmp_path, segmenters, 
 
 
 def test_the_backend_builder_gets_the_same_speech_segmenter(tmp_path, segmenters, backend):
-    build_asr_adapter_stack(
-        _settings(tmp_path, model_asr="canary-1b-v2", asr_speech_segmentation="enabled")
-    )
+    build_asr_adapter_stack(_settings(tmp_path, model_asr="canary-1b-v2", asr_vad="enabled"))
 
     (build,) = backend
     assert build["speech_segmenter"] is segmenters[0][2]
@@ -111,13 +109,13 @@ def test_the_backend_builder_gets_the_same_speech_segmenter(tmp_path, segmenters
     "overrides",
     [
         {"model_asr": "whisper-large-v3"},
-        {"model_asr": "parakeet-tdt-0.6b-v3", "asr_speech_segmentation": "disabled"},
+        {"model_asr": "parakeet-tdt-0.6b-v3", "asr_vad": "disabled"},
     ],
 )
 def test_no_wrapper_when_disabled(tmp_path, segmenters, backend, overrides):
     stack = build_asr_adapter_stack(_settings(tmp_path, **overrides))
 
-    assert not isinstance(stack, SpeechSegmentationASRAdapter)
+    assert not isinstance(stack, VadSegmentationASRAdapter)
     assert segmenters == []
     assert "speech_segmenter" not in backend[0]
 
@@ -129,12 +127,12 @@ def test_no_wrapper_when_disabled(tmp_path, segmenters, backend, overrides):
         {"backend_asr": "onnx-asr", "model_asr": "m", "asr_onnx_vad": "enabled"},
     ],
 )
-def test_parakeet_and_the_onnx_vad_alias_get_the_speech_segmentation_wrapper(
+def test_parakeet_and_the_onnx_vad_alias_get_the_vad_segmentation_wrapper(
     tmp_path, segmenters, backend, overrides
 ):
     stack = build_asr_adapter_stack(_settings(tmp_path, **overrides))
 
-    assert isinstance(stack, SpeechSegmentationASRAdapter)
+    assert isinstance(stack, VadSegmentationASRAdapter)
     assert [(device, parameters) for device, parameters, _ in segmenters] == [
         ("cpu", TUNED_SILERO_PARAMETERS)
     ]
@@ -147,11 +145,11 @@ def test_parakeet_and_the_onnx_vad_alias_get_the_speech_segmentation_wrapper(
 def test_the_lazy_adapter_offers_batch_decoding_only_for_batch_providers(
     tmp_path, segmenters, backend, model_asr, decodes_batch
 ):
-    settings = _settings(tmp_path, model_asr=model_asr, asr_speech_segmentation="enabled")
+    settings = _settings(tmp_path, model_asr=model_asr, asr_vad="enabled")
 
     stack = build_asr_adapter_stack(settings, lazy=True)
 
-    assert isinstance(stack, SpeechSegmentationASRAdapter)
+    assert isinstance(stack, VadSegmentationASRAdapter)
     assert isinstance(stack.inner, LazyASRAdapter)
     assert hasattr(stack.inner, "transcribe_pcm_batch") is decodes_batch
     assert backend == []
@@ -213,9 +211,7 @@ async def test_canary_cache_keys_treat_a_locale_and_its_base_language_as_one(
 ):
     inner = CanaryLikeASR([TranscriptToken(start=0.0, end=0.1, text=" hola")])
     monkeypatch.setattr(asr_factory, "build_asr_adapter", lambda settings, **options: inner)
-    settings = _settings(
-        tmp_path, asr_cache="enabled", model_asr="canary-1b-v2", asr_speech_segmentation="enabled"
-    )
+    settings = _settings(tmp_path, asr_cache="enabled", model_asr="canary-1b-v2", asr_vad="enabled")
     stack = build_asr_adapter_stack(settings)
 
     await stack.transcribe_pcm(PCM, language="es-US")

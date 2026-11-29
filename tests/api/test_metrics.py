@@ -14,7 +14,7 @@ from prometheus_client.parser import text_string_to_metric_families
 
 from coro.app import create_app
 from coro.backends.asr.concurrency import AdmissionController, AsrCapacityError
-from coro.backends.asr.speech_segmentation import SpeechSegmentationASRAdapter
+from coro.backends.asr.vad_segmentation import VadSegmentationASRAdapter
 from coro.cache.adapter import CachingASRAdapter
 from coro.cache.store import ASRCacheStore
 from coro.runtime import RuntimeState
@@ -124,9 +124,9 @@ async def test_admission_is_read_beneath_the_asr_window_cache(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_admission_is_read_beneath_speech_segmentation_and_the_cache(tmp_path):
+async def test_admission_is_read_beneath_vad_segmentation_and_the_cache(tmp_path):
     inner = AdmittedASR(AdmissionController(max_concurrency=2, max_queue_depth=4))
-    segmented = SpeechSegmentationASRAdapter(
+    segmented = VadSegmentationASRAdapter(
         inner, speech_segmenter=FixedSpeechSegmenter([(0, 400), (800, 1200)])
     )
     with ASRCacheStore(str(tmp_path / "cache"), max_bytes=0, ttl_seconds=0.0) as store:
@@ -221,8 +221,8 @@ async def test_alignment_fallbacks_are_counted_beneath_the_asr_window_cache(tmp_
 
 
 @pytest.mark.asyncio
-async def test_alignment_fallbacks_are_counted_beneath_speech_segmentation():
-    segmented = SpeechSegmentationASRAdapter(
+async def test_alignment_fallbacks_are_counted_beneath_vad_segmentation():
+    segmented = VadSegmentationASRAdapter(
         FallingBackASR(), speech_segmenter=FixedSpeechSegmenter([(0, 400), (800, 1200)])
     )
     await segmented.transcribe_pcm(PCM)
@@ -255,8 +255,8 @@ class LoopRecoveringASR(RecordingASR):
 
 
 @pytest.mark.asyncio
-async def test_word_loop_recoveries_are_counted_beneath_speech_segmentation():
-    segmented = SpeechSegmentationASRAdapter(
+async def test_word_loop_recoveries_are_counted_beneath_vad_segmentation():
+    segmented = VadSegmentationASRAdapter(
         LoopRecoveringASR(), speech_segmenter=FixedSpeechSegmenter([(0, 400), (800, 1200)])
     )
     await segmented.transcribe_pcm(PCM)
@@ -280,8 +280,8 @@ class CapHittingASR(RecordingASR):
 
 
 @pytest.mark.asyncio
-async def test_decode_cap_hits_are_counted_beneath_speech_segmentation():
-    segmented = SpeechSegmentationASRAdapter(
+async def test_decode_cap_hits_are_counted_beneath_vad_segmentation():
+    segmented = VadSegmentationASRAdapter(
         CapHittingASR(), speech_segmenter=FixedSpeechSegmenter([(0, 400), (800, 1200)])
     )
     await segmented.transcribe_pcm(PCM)

@@ -1,4 +1,4 @@
-"""Speech Segmentation: an ASR Adapter wrapper that decodes only the Speech Spans of a window.
+"""VAD Segmentation: an ASR Adapter wrapper that decodes only the Speech Spans of a window.
 
 The Speech Segmenter runs in a worker thread before the wrapped adapter is
 called, so it holds no admission permit. When the wrapped adapter implements
@@ -77,7 +77,7 @@ class LazySpeechSegmenter:
 
 
 def build_speech_segmenter(settings: ServerSettings, *, lazy: bool) -> SpeechSegmenter | None:
-    """Return the Speech Segmenter of Speech Segmentation, or ``None`` when it is off.
+    """Return the Speech Segmenter of VAD Segmentation, or ``None`` when it is off.
 
     Silero runs on CPU whatever ``asr_device`` is: on CUDA, Silero next to a
     concurrent ASR model failed cuBLAS allocations (#153, issues 08 and 09).
@@ -85,9 +85,9 @@ def build_speech_segmenter(settings: ServerSettings, *, lazy: bool) -> SpeechSeg
     Silero uses ``settings.silero_parameters``.
     """
     from coro.backends.asr import silero_segmenter
-    from coro.settings.speech_segmentation import speech_segmentation_wraps_adapter
+    from coro.settings.vad_segmentation import vad_segmentation_wraps_adapter
 
-    if not speech_segmentation_wraps_adapter(settings):
+    if not vad_segmentation_wraps_adapter(settings):
         return None
     parameters = settings.silero_parameters
     if lazy:
@@ -99,7 +99,7 @@ def build_speech_segmenter(settings: ServerSettings, *, lazy: bool) -> SpeechSeg
     return silero_segmenter.build_silero_speech_segmenter(device="cpu", parameters=parameters)
 
 
-class SpeechSegmentationASRAdapter:
+class VadSegmentationASRAdapter:
     """ASR Adapter that decodes each Speech Span of a window with the wrapped adapter."""
 
     def __init__(self, inner: ASRAdapter, *, speech_segmenter: SpeechSegmenter) -> None:
@@ -160,7 +160,7 @@ class SpeechSegmentationASRAdapter:
         started = time.perf_counter()
         spans = await asyncio.to_thread(self._speech_segmenter.speech_spans, pcm)
         logger.info(
-            "speech_segmentation spans=%d elapsed=%.3fs", len(spans), time.perf_counter() - started
+            "vad_segmentation spans=%d elapsed=%.3fs", len(spans), time.perf_counter() - started
         )
         clips = [pcm[start * BYTES_PER_SAMPLE : end * BYTES_PER_SAMPLE] for start, end in spans]
         if isinstance(self._inner, BatchASRAdapter):

@@ -1,4 +1,4 @@
-"""Speech Segmentation sends Speech Spans in batches to an adapter that decodes batches."""
+"""VAD Segmentation sends Speech Spans in batches to an adapter that decodes batches."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import pytest
 
 from coro.audio import BYTES_PER_SAMPLE, SAMPLE_RATE
 from coro.backends.asr.concurrency import AdmissionController
-from coro.backends.asr.speech_segmentation import SPAN_BATCH_SIZE, SpeechSegmentationASRAdapter
+from coro.backends.asr.vad_segmentation import SPAN_BATCH_SIZE, VadSegmentationASRAdapter
 from coro.core.models import TranscriptToken
 from support.speech_segmenter import FixedSpeechSegmenter
 
@@ -30,7 +30,7 @@ class BatchSpanASR:
         self.single_calls = 0
 
     async def transcribe_pcm(self, pcm, *, language=None, prompt=None):
-        """Count the call; Speech Segmentation must not use it for this adapter."""
+        """Count the call; VAD Segmentation must not use it for this adapter."""
         self.single_calls += 1
         return []
 
@@ -51,8 +51,8 @@ def _spans(count: int) -> list[tuple[int, int]]:
     return [(i * SAMPLE_RATE, i * SAMPLE_RATE + 1000 + i) for i in range(count)]
 
 
-def _wrap(inner, spans) -> SpeechSegmentationASRAdapter:
-    return SpeechSegmentationASRAdapter(inner, speech_segmenter=FixedSpeechSegmenter(spans))
+def _wrap(inner, spans) -> VadSegmentationASRAdapter:
+    return VadSegmentationASRAdapter(inner, speech_segmenter=FixedSpeechSegmenter(spans))
 
 
 @pytest.mark.asyncio
