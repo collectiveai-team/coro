@@ -144,7 +144,7 @@ Before writing code that a rule covers, run `uvx botica explain <slug>` and
 
 ### process
 
-- BTPROC001 `pr-small-by-intent`: A pull request carries one intent, which one sentence with no "and" states. → https://collectiveai-team.github.io/botica/rules/process/btproc001-pr-small-by-intent/
+- BTPROC001 `pr-small-by-intent`: A pull request carries one intent. → https://collectiveai-team.github.io/botica/rules/process/btproc001-pr-small-by-intent/
 - BTPROC002 `respect-local-repo`: A change keeps the existing, deliberate choices of the repository: its version pins, the configuration of its tools, its dependencies and its layout. → https://collectiveai-team.github.io/botica/rules/process/btproc002-respect-local-repo/
 
 ### security

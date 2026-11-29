@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "compiledAt": "2026-11-29T06:48:13Z",
-  "compiledBy": "botica 0.18.1",
+  "compiledAt": "2026-11-29T07:55:58Z",
+  "compiledBy": "botica 0.22.0",
   "manual": true,
   "sources": [
     {
@@ -461,7 +461,7 @@
         "type": "model",
         "question": {
           "type": "boolean",
-          "instructions": "Read the prose of the file. Does it carry a sign of model writing: inflated significance, a trailing clause that judges, words that avoid is and has, definition by negation, a sentence that strings three items for rhythm, hedges and vague attribution, bold for emphasis, text addressed to the reader, or a claim with no source? Commands, code, lists of names and a bulleted list of cases are not prose, and the bold label at the start of each decision or option of an ADR is not bold for emphasis.",
+          "instructions": "Read the prose of the file. Does it carry a sign of model writing: inflated significance, a trailing clause that judges, words that avoid is and has, definition by negation, a sentence that strings three items for rhythm, hedges and vague attribution, bold for emphasis, text addressed to the reader, or a claim with no source? Commands, code, lists of names and a bulleted list of cases are not prose, and the bold label at the start of each decision or option of an ADR is not bold for emphasis. In a glossary file, the bold label that names each defined term is a definition, not bold for emphasis.",
           "criteria": {
             "true": "the prose carries one or more of the signs",
             "false": "the prose is plain and carries none of the signs"

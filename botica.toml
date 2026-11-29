@@ -1,6 +1,9 @@
 # "all": a new release's rules run in the bump's CI before it merges.
 select = ["all"]
 preview = true
+# review-coverage-current (preview since 0.22.0) checks the REVIEW.md of each botica review
+# role; this repository defines no review roles (no .github/review/, no [review]).
+ignore = ["review-coverage-current"]
 
 [recipes]
 installed = ["full-python", "python-test-smells", "agent-opencode", "agent-claude-code", "repo-public"]
