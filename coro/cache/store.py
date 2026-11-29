@@ -149,7 +149,7 @@ class ASRCacheStore:
         underneath the run reading it.
 
         Args:
-            key: Window key from :func:`coro.cache.fingerprint.window_key`.
+            key: Window key from :func:`coro.cache.key.window_key`.
 
         Returns:
             The stored transcript tokens, or ``None``.
@@ -179,7 +179,7 @@ class ASRCacheStore:
         ever reads cannot grow the store anyway.
 
         Args:
-            key: Window key from :func:`coro.cache.fingerprint.window_key`.
+            key: Window key from :func:`coro.cache.key.window_key`.
             tokens: The window's transcript tokens.
 
         """

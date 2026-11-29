@@ -93,6 +93,17 @@ def _deepgram(client: TestClient, query: str):
     return client.post(f"/v1/listen{query}", content=UPLOAD, headers={"Content-Type": "audio/wav"})
 
 
+def _websocket_starts(client: TestClient, query: str) -> list[float]:
+    with client.websocket_connect(f"/v1/listen{query}") as ws:
+        for _ in range(3):
+            ws.send_bytes(b"\x00\x00" * 16000)
+        ws.send_text(json.dumps({"type": "CloseStream"}))
+        frames = [json.loads(ws.receive_text())]
+        while frames[-1]["type"] != "Metadata":
+            frames.append(json.loads(ws.receive_text()))
+    return [frame["start"] for frame in frames if frame["type"] == "Results"]
+
+
 class TestOverrideApplies:
     def test_without_overrides_the_server_setting_applies(self, client_for, backend):
         assert _openai_starts(client_for(VAD_ON_BY_DEFAULT)) == WITH_VAD
@@ -130,17 +141,17 @@ class TestOverrideApplies:
         words = response.json()["results"]["channels"][0]["alternatives"][0]["words"]
         assert [word["start"] for word in words] == WITH_VAD
 
-    def test_the_websocket_takes_the_overrides_as_query_parameters(self, client_for):
-        client = client_for(VAD_OFF_BY_DEFAULT)
-        with client.websocket_connect("/v1/listen?coro_vad=enabled&coro_vad_threshold=0.5") as ws:
-            for _ in range(3):
-                ws.send_bytes(b"\x00\x00" * 16000)
-            ws.send_text(json.dumps({"type": "CloseStream"}))
-            frames = [json.loads(ws.receive_text())]
-            while frames[-1]["type"] != "Metadata":
-                frames.append(json.loads(ws.receive_text()))
+    def test_the_websocket_takes_coro_vad_as_a_query_parameter(self, client_for):
+        starts = _websocket_starts(client_for(VAD_OFF_BY_DEFAULT), "?coro_vad=enabled")
 
-        assert [frame["start"] for frame in frames if frame["type"] == "Results"] == WITH_VAD
+        assert starts == WITH_VAD
+
+    def test_the_websocket_takes_coro_vad_threshold_as_a_query_parameter(
+        self, client_for, segmenters
+    ):
+        _websocket_starts(client_for(VAD_ON_BY_DEFAULT), "?coro_vad_threshold=0.5")
+
+        assert segmenters[0].thresholds == [0.5]
 
 
 class TestWindowCacheKeys:

@@ -22,18 +22,16 @@ from coro.settings.selection import (
     DiarizationBackendProvider,
     DiarizationDevice,
     DiarizationLatencyTier,
-    OnnxVadSelector,
     PipelineSelector,
     SileroParameters,
-    VadSegmentationSelector,
 )
 from coro.settings.cache import ASRCacheSettings
-from coro.settings.vad_segmentation import resolve_vad_segmentation
+from coro.settings.vad_segmentation import VadSegmentationSettings, resolve_vad_segmentation
 from coro.settings.windowing import ASRWindowSettings
 
 
 # MARK: Server Settings
-class ServerSettings(ASRWindowSettings, ASRCacheSettings):
+class ServerSettings(ASRWindowSettings, ASRCacheSettings, VadSegmentationSettings):
     """Runtime-injectable settings for the coro package."""
 
     model_config = SettingsConfigDict(
@@ -124,33 +122,6 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
         "detection will take precedence over this fallback where available, and "
         "only consult it when detection never yields a language. Server Warmup "
         "also passes it explicitly.",
-    )
-    asr_vad: VadSegmentationSelector = Field(
-        default="auto",
-        description="VAD Segmentation: decode only the speech of each ASR Windowing "
-        "window. 'auto' follows the Model Slug (enabled for parakeet-tdt-0.6b-v3 and "
-        "whisper-large-v3-turbo, disabled for the other slugs and for a raw "
-        "model_asr). Applies to every backend. "
-        "Holds the resolved value, never 'auto', after validation. "
-        "See ADR 0026.",
-    )
-    asr_vad_threshold: float = Field(
-        default=TUNED_SILERO_PARAMETERS.threshold,
-        description="Silero speech probability threshold for VAD Segmentation. When "
-        "not set, the Model Slug's threshold applies (0.35 for every slug and for a raw "
-        "model_asr). Holds the resolved value after validation.",
-    )
-    asr_onnx_vad: OnnxVadSelector = Field(
-        default="disabled",
-        description="Deprecated alias of asr_vad on the onnx-asr "
-        "backend, used only when asr_vad is not set; ignored by every "
-        "other backend. "
-        "See ADR 0026.",
-    )
-    asr_onnx_vad_threshold: float | None = Field(
-        default=None,
-        description="Deprecated alias of asr_vad_threshold on the "
-        "onnx-asr backend, used only when that threshold is not set.",
     )
     backend_diarization: DiarizationBackendProvider = Field(
         default="none",
