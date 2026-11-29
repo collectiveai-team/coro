@@ -243,6 +243,29 @@ all three arms' adapters resident simultaneously — not a per-arm figure;
 
 **Reading this table.** INT8/INT8 both *reduces* cpWER slightly versus fp32/fp32 on this corpus (0.0526 vs 0.0513 is within run-to-run noise at this scale — 3 fewer or more correct words moves it) while **doubling RTFx** (2.20× → 4.45×), because both quantizations were independently accepted for being small-but-real wins, not neutral trades — unlike `parakeet-tdt-0.6b-v3`'s `int8`, which is a pure memory-for-WER trade with no throughput gain (see above). Auto-LID's per-request one-time detection cost (~55 ms probed in isolation, ticket 01) is invisible at this scale: 4.45× vs 4.36× RTFx (int8-es vs int8-auto) is one extra encoder pass on window 1 amortised over 22.4 minutes of audio, not a per-window tax.
 
+### Canary on CUDA: fp32 decoder step with an INT8 retry
+
+On CUDA, `decoder_step.dynamic_v1_quint8.onnx` runs its `MatMulInteger` and
+`DynamicQuantizeLinear` nodes on the CPU execution provider, so
+`CORO_ASR_CUDA_DECODER_STEP=fp32-with-quantized-retry` (the default) decodes with
+the fp32 `decoder_step.onnx` (609 MB download) and retries a window with the INT8
+step on CPU (ADR 0019, #153 issue 09).
+
+Host: RTX 3070 Laptop 8 GB. Two AMI telephone clips (`ES2002a_0_600`,
+`ES2003b_0_600`, 1200 s), `canary-1b-v2` defaults, process VRAM sampled with
+`nvidia-smi` every 0.2 s.
+
+| Decoder step | VRAM after load | Peak VRAM | Wall |
+|---|---:|---:|---:|
+| `quantized` (INT8) | 3582 MiB | 6026 MiB | 178.8 s |
+| `fp32-with-quantized-retry`, retry on CPU | 4776 MiB | 6786 MiB | 92.6 s |
+| fp32, retry step on CUDA (not offered) | 4734 MiB | 6960 MiB | 100.1 s |
+
+The fp32 step adds about 1.2 GiB at load and 0.75 GiB at peak. A retry step on
+CUDA saves no memory and is slower, because its integer nodes still run on the
+CPU execution provider. Size `CORO_ASR_MAX_CONCURRENCY` for the GPU; set
+`CORO_ASR_CUDA_DECODER_STEP=quantized` where VRAM is short.
+
 ### Diarization Model Selection: Sortformer v2.1 was **not** adopted
 
 A/B over 8 × 600 s AMI clips (80 min, 6 meetings), **ASR Model Selection held
