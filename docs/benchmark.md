@@ -243,31 +243,6 @@ all three arms' adapters resident simultaneously — not a per-arm figure;
 
 **Reading this table.** INT8/INT8 both *reduces* cpWER slightly versus fp32/fp32 on this corpus (0.0526 vs 0.0513 is within run-to-run noise at this scale — 3 fewer or more correct words moves it) while **doubling RTFx** (2.20× → 4.45×), because both quantizations were independently accepted for being small-but-real wins, not neutral trades — unlike `parakeet-tdt-0.6b-v3`'s `int8`, which is a pure memory-for-WER trade with no throughput gain (see above). Auto-LID's per-request one-time detection cost (~55 ms probed in isolation, ticket 01) is invisible at this scale: 4.45× vs 4.36× RTFx (int8-es vs int8-auto) is one extra encoder pass on window 1 amortised over 22.4 minutes of audio, not a per-window tax.
 
-### Canary on CUDA: fp32 decoder step with an INT8 retry
-
-On CUDA, `decoder_step.dynamic_v1_quint8.onnx` runs its `MatMulInteger` and
-`DynamicQuantizeLinear` nodes on the CPU execution provider. The default
-`CORO_ASR_CUDA_DECODER_STEP=fp32-with-quantized-retry` decodes with the fp32
-`decoder_step.onnx`, a 609 MB download. It decodes a window again with the INT8
-step on CPU when the fp32 reading fails. ADR 0019 and #153 issue 09 record the
-decision.
-
-Host: RTX 3070 Laptop 8 GB. Audio: two AMI telephone clips, `ES2002a_0_600` and
-`ES2003b_0_600`, 1200 s in total. Model: `canary-1b-v2` defaults. Process VRAM
-was sampled with `nvidia-smi` every 0.2 s.
-
-| Decoder step | VRAM after load | Peak VRAM | Wall |
-|---|---:|---:|---:|
-| `quantized`, INT8 | 3582 MiB | 6026 MiB | 178.8 s |
-| `fp32-with-quantized-retry`, INT8 retry on CPU | 4776 MiB | 6786 MiB | 92.6 s |
-| fp32, INT8 retry on CUDA | 4734 MiB | 6960 MiB | 100.1 s |
-
-The fp32 step adds about 1.2 GiB of VRAM at load and 0.75 GiB at peak. With the
-INT8 retry step on CUDA, peak VRAM is 174 MiB higher and the run is 7.5 s slower,
-because its integer nodes run on the CPU execution provider. Coro has no
-setting for that arm. Set `CORO_ASR_CUDA_DECODER_STEP=quantized` on a GPU with
-less free VRAM, and size `CORO_ASR_MAX_CONCURRENCY` for the GPU.
-
 ### Diarization Model Selection: Sortformer v2.1 was **not** adopted
 
 A/B over 8 × 600 s AMI clips (80 min, 6 meetings), **ASR Model Selection held
@@ -427,6 +402,20 @@ Each preset directory holds `(<item>.wav, <item>.ref.stm)` pairs, `long-form.jso
 (source id, offset and text of every clip) and `LICENCES.md`. The telephone
 preset builds the wideband preset of its set first. Item ids start with the
 preset key, so published-WER calibration ignores them.
+
+### Canary decoder step on CUDA
+
+ADR 0019 records `CORO_ASR_CUDA_DECODER_STEP`. Run of `.tmp/ami/vram_probe.py` on
+2026-11-28: RTX 3070 Laptop 8 GB, `canary-1b-v2` defaults, AMI `ES2002a_0_600`
+and `ES2003b_0_600` after `telephone_round_trip` (1200 s), process VRAM from
+`nvidia-smi` every 0.2 s. The third row loads the INT8 step on CUDA, which no
+setting selects.
+
+| Decoder step | VRAM after load | Peak VRAM | Wall |
+|---|---:|---:|---:|
+| `quantized` | 3582 MiB | 6026 MiB | 178.8 s |
+| `fp32-with-quantized-retry` | 4776 MiB | 6786 MiB | 92.6 s |
+| fp32, INT8 step on CUDA | 4734 MiB | 6960 MiB | 100.1 s |
 
 ### Published-WER calibration
 

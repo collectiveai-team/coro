@@ -29,13 +29,17 @@ import numpy as np
 
 from coro.audio import SAMPLE_RATE
 from coro.backends.asr.onnx_canary_split_artifacts import _resolve_artifacts
+from coro.settings.selection import FP32_QUANTIZATION_SENTINEL
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import onnxruntime as rt
 
     from coro.backends.asr.onnx_canary_split_adapter import SplitCanaryAsr
     from coro.core.models import TranscriptToken
     from coro.core.protocols import SpeechSegmenter
+    from coro.settings.selection import CanaryCudaDecoderStep
 
 CANARY_DECODER_RETRY_REVISION: Final = "1"
 """Version of the retry rule; part of the ASR Fingerprint."""
@@ -168,3 +172,24 @@ def build_decoder_retry(
     # The split class aliases _decoder to _decoder_step; keep them together.
     retry_asr._decoder_step = retry_asr._decoder = session  # type: ignore[attr-defined]
     return DecoderRetry(asr=retry_asr, speech_segmenter=speech_segmenter)
+
+
+def decoder_retry_step(
+    providers: Sequence[str] | None,
+    decoder_quantization: str | None,
+    cuda_decoder_step: CanaryCudaDecoderStep,
+) -> str | None:
+    """Return the ``decoder_step`` quantization of the Decoder Retry, or None for no retry.
+
+    The Decoder Retry applies when the decoder runs on CUDA and a quantized step
+    is configured.
+    """
+    import onnxruntime as rt
+
+    candidates = providers if providers is not None else rt.get_available_providers()
+    on_cuda = bool(candidates) and candidates[0] == "CUDAExecutionProvider"
+    if not on_cuda or cuda_decoder_step != "fp32-with-quantized-retry":
+        return None
+    if decoder_quantization in (None, FP32_QUANTIZATION_SENTINEL):
+        return None
+    return decoder_quantization

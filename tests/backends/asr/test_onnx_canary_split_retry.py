@@ -163,22 +163,13 @@ def test_valid_repetition_is_not_a_loop(text):
 
 
 class RecordingSession:
-    """A real ``InferenceSession`` that records its file, providers and runs."""
+    """A real ``InferenceSession`` that records the file and providers it opened."""
 
     def __init__(self, path, **kwargs) -> None:
         self.file = str(path).rsplit("/", 1)[-1]
         self.providers = list(kwargs.get("providers") or [])
-        self.runs = 0
         self.session = _REAL_INFERENCE_SESSION(path, **kwargs)
         OPENED.append(self)
-
-    def run(self, *args, **kwargs):
-        self.runs += 1
-        return self.session.run(*args, **kwargs)
-
-    def run_with_iobinding(self, *args, **kwargs):
-        self.runs += 1
-        return self.session.run_with_iobinding(*args, **kwargs)
 
     def __getattr__(self, name):
         return getattr(self.session, name)
@@ -214,21 +205,20 @@ def tiny():
 
 @pytest.fixture
 def build(tiny, tmp_path, monkeypatch):
-    """Build the adapter over the tiny split Canary graphs; return it and its sessions."""
+    """Build the adapter over the tiny split Canary graphs."""
     tiny.write_tiny_canary_split(tmp_path)
     shutil.copy(tmp_path / "decoder_step.onnx", tmp_path / _INT8_STEP)
     OPENED.clear()
     monkeypatch.setattr(rt, "InferenceSession", RecordingSession)
 
     def _build(rejections=0, **options):
-        adapter = build_onnx_canary_split_adapter(
+        return build_onnx_canary_split_adapter(
             str(tmp_path),
             decoder_quantization="dynamic_v1_quint8",
             word_aligner=RejectFirstAligner(rejections),
             speech_segmenter=FixedSpeechSegmenter([]),
             **options,
         )
-        return adapter, {session.file: session for session in OPENED}
 
     return _build
 
@@ -244,22 +234,21 @@ async def test_cuda_opens_fp32_on_cuda_int8_on_cpu_and_the_other_graphs_once(bui
     ]
 
 
-async def test_cuda_decodes_a_rejected_window_again_with_the_int8_session(build, tiny):
-    adapter, sessions = build(rejections=1, providers=_CUDA)
+async def test_cuda_decodes_a_rejected_window_again_and_keeps_its_aligned_words(build, tiny):
+    adapter = build(rejections=1, providers=_CUDA)
 
     words = await _words(adapter, seconds=tiny.SHORT_WINDOW_SECONDS)
 
     assert words == list(tiny.SHORT_WORDS)
-    assert sessions["decoder_step.onnx"].runs > 0
-    assert sessions[_INT8_STEP].runs > 0
     assert adapter.decoder_retries_total == {"alignment": 1}
+    assert adapter.alignment_fallbacks_total == 0
 
 
-async def test_cuda_keeps_a_clean_fp32_window_off_the_int8_session(build, tiny):
-    adapter, sessions = build(providers=_CUDA)
+async def test_cuda_does_not_retry_a_clean_fp32_window(build, tiny):
+    adapter = build(providers=_CUDA)
 
     assert await _words(adapter, seconds=tiny.SHORT_WINDOW_SECONDS) == list(tiny.SHORT_WORDS)
-    assert sessions[_INT8_STEP].runs == 0
+    assert adapter.decoder_retries_total == {}
 
 
 @pytest.mark.parametrize(
@@ -268,10 +257,10 @@ async def test_cuda_keeps_a_clean_fp32_window_off_the_int8_session(build, tiny):
     ids=["cuda-quantized", "cpu"],
 )
 async def test_only_int8_is_loaded_and_a_rejected_window_is_not_retried(build, tiny, options):
-    adapter, sessions = build(rejections=1, **options)
+    adapter = build(rejections=1, **options)
 
     await _words(adapter, seconds=tiny.SHORT_WINDOW_SECONDS)
 
-    assert [name for name in sessions if "decoder_step" in name] == [_INT8_STEP]
+    assert [s.file for s in OPENED if "decoder_step" in s.file] == [_INT8_STEP]
     assert adapter.decoder_retries_total == {}
     assert adapter.alignment_fallbacks_total == 1
