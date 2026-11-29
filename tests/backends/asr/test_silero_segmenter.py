@@ -1,0 +1,144 @@
+"""Silero Speech Segmenter: the onnx-asr Silero VAD behind the Speech Segmenter port."""
+
+from __future__ import annotations
+
+import sys
+import wave
+from types import SimpleNamespace
+
+import numpy as np
+import onnxruntime as rt
+import pytest
+
+from coro.backends.asr.onnx_session import SPIN_DURATION_US
+from coro.backends.asr.silero_segmenter import (
+    MIN_INPUT_SAMPLES,
+    SAMPLE_RATE,
+    SileroSpeechSegmenter,
+    build_silero_speech_segmenter,
+)
+
+
+class RecordingVad:
+    """A stand-in for onnx-asr's Silero VAD that returns fixed sample spans."""
+
+    def __init__(self, spans: list[tuple[int, int]]) -> None:
+        self.spans = spans
+        self.waveforms: list[np.ndarray] = []
+
+    def segment_batch(self, waveforms, waveforms_len, sample_rate, **kwargs):
+        self.waveforms.append(waveforms)
+        yield iter(self.spans)
+
+
+def _pcm(samples: np.ndarray) -> bytes:
+    return samples.astype("<i2").tobytes()
+
+
+def test_input_shorter_than_one_silero_frame_has_no_speech_spans():
+    vad = RecordingVad([(0, 100)])
+    segmenter = SileroSpeechSegmenter(vad)
+
+    spans = segmenter.speech_spans(_pcm(np.ones(MIN_INPUT_SAMPLES - 1)))
+
+    assert spans == []
+    assert vad.waveforms == []
+
+
+def test_returns_the_vad_spans_as_integer_sample_ranges():
+    vad = RecordingVad([(np.int64(512), np.int64(4096)), (8000, 12000)])
+    segmenter = SileroSpeechSegmenter(vad)
+
+    spans = segmenter.speech_spans(_pcm(np.zeros(16_000)))
+
+    assert spans == [(512, 4096), (8000, 12000)]
+    assert {type(value) for span in spans for value in span} == {int}
+
+
+def test_feeds_silero_one_normalised_float_waveform():
+    vad = RecordingVad([])
+    segmenter = SileroSpeechSegmenter(vad)
+
+    segmenter.speech_spans(_pcm(np.array([16384, -32768] * 400)))
+
+    (waveforms,) = vad.waveforms
+    assert waveforms.shape == (1, 800)
+    assert waveforms.dtype == np.float32
+    np.testing.assert_array_equal(waveforms[0, :2], [0.5, -1.0])
+
+
+class FakeOnnxAsr:
+    """An ``onnx_asr`` module stand-in that records its ``load_vad`` calls."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[tuple, dict]] = []
+
+    def load_vad(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        return RecordingVad([])
+
+
+@pytest.fixture
+def fake_onnx_asr(monkeypatch):
+    module = FakeOnnxAsr()
+    monkeypatch.setitem(sys.modules, "onnx_asr", module)
+    monkeypatch.setitem(sys.modules, "onnx_asr.vad", SimpleNamespace(BaseVad=RecordingVad))
+    return module
+
+
+def test_builder_loads_silero_with_tuned_options_and_device_providers(fake_onnx_asr):
+    build_silero_speech_segmenter(device="cpu")
+
+    ((args, kwargs),) = fake_onnx_asr.calls
+    assert args == ("silero",)
+    assert kwargs["providers"] == ["CPUExecutionProvider"]
+    assert isinstance(kwargs["sess_options"], rt.SessionOptions)
+    assert (
+        kwargs["sess_options"].get_session_config_entry("session.intra_op.spin_duration_us")
+        == SPIN_DURATION_US
+    )
+
+
+class RecordingAsr:
+    """An onnx-asr ASR stand-in that records nothing and returns empty text."""
+
+    def recognize_batch(self, waveforms, waveforms_len, **kwargs):
+        return [SimpleNamespace(text="", timestamps=None, tokens=None, logprobs=None)] * len(
+            waveforms
+        )
+
+
+def _speech_with_pauses() -> np.ndarray:
+    """Return ``jfk.wav`` twice, each copy after 2 s of silence."""
+    from coro.bench.data import WARMUP_AUDIO_PATH
+
+    with wave.open(str(WARMUP_AUDIO_PATH)) as handle:
+        speech = np.frombuffer(handle.readframes(handle.getnframes()), dtype="<i2")
+    silence = np.zeros(SAMPLE_RATE * 2, dtype="<i2")
+    return np.concatenate([silence, speech, silence, speech])
+
+
+def _with_vad_spans(vad, samples: np.ndarray) -> list[tuple[int, int]]:
+    """Return the sample spans onnx-asr's ``with_vad`` path decodes."""
+    waveform = samples.astype(np.float32) / 32768.0
+    (segments,) = vad.recognize_batch(
+        RecordingAsr(), waveform[None, :], np.array([len(waveform)]), SAMPLE_RATE, {}
+    )
+    return [
+        (round(segment.start * SAMPLE_RATE), round(segment.end * SAMPLE_RATE))
+        for segment in segments
+    ]
+
+
+@pytest.mark.real_model
+def test_speech_spans_match_the_onnx_asr_vad_path():
+    """The adapter returns the spans onnx-asr VAD's own ``with_vad`` path decodes."""
+    import onnx_asr
+
+    samples = _speech_with_pauses()
+    vad = onnx_asr.load_vad("silero", providers=["CPUExecutionProvider"])
+
+    spans = SileroSpeechSegmenter(vad).speech_spans(_pcm(samples))
+
+    assert len(spans) > 1
+    assert spans == _with_vad_spans(vad, samples)

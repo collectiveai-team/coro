@@ -26,6 +26,8 @@ ASRDevice = Literal["auto", "cuda", "cpu"]
 CanaryAlignmentModel = Literal["canary-nemo", "omnilingual-ctc-int8"]
 DEFAULT_CANARY_ALIGNMENT_MODEL: CanaryAlignmentModel = "canary-nemo"
 OnnxVadSelector = Literal["enabled", "disabled"]
+CanaryCudaDecoderStep = Literal["fp32-with-quantized-retry", "quantized"]
+DEFAULT_CANARY_CUDA_DECODER_STEP: CanaryCudaDecoderStep = "fp32-with-quantized-retry"
 DiarizationDevice = Literal["auto", "cuda", "cpu"]
 DiarizationLatencyTier = Literal["very-high", "high", "low", "ultra-low"]
 

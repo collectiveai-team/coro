@@ -122,6 +122,7 @@ def test_dispatches_to_onnx_canary_split(monkeypatch):
             "quantization": "static_qdq_v3",
             "decoder_quantization": "dynamic_v1_quint8",
             "alignment_model": "omnilingual-ctc-int8",
+            "cuda_decoder_step": "fp32-with-quantized-retry",
             "max_concurrency": settings.asr_max_concurrency,
             "max_queue_depth": settings.asr_max_queue_depth,
             "hf_token": None,

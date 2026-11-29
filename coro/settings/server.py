@@ -10,23 +10,26 @@ from pydantic_settings import SettingsConfigDict
 
 from coro.settings.selection import (
     DEFAULT_CANARY_ALIGNMENT_MODEL,
+    DEFAULT_CANARY_CUDA_DECODER_STEP,
     DEFAULT_MODEL_SLUG,
     FP32_QUANTIZATION_SENTINEL,
     MODEL_SLUGS,
     ASRBackendProvider,
     ASRDevice,
     CanaryAlignmentModel,
+    CanaryCudaDecoderStep,
     DiarizationBackendProvider,
     DiarizationDevice,
     DiarizationLatencyTier,
     OnnxVadSelector,
     PipelineSelector,
 )
+from coro.settings.cache import ASRCacheSettings
 from coro.settings.windowing import ASRWindowSettings
 
 
 # MARK: Server Settings
-class ServerSettings(ASRWindowSettings):
+class ServerSettings(ASRWindowSettings, ASRCacheSettings):
     """Runtime-injectable settings for the coro package."""
 
     model_config = SettingsConfigDict(
@@ -99,6 +102,16 @@ class ServerSettings(ASRWindowSettings):
         default=DEFAULT_CANARY_ALIGNMENT_MODEL,
         description="Word alignment model for the onnx-canary-split ASR Backend Provider.",
     )
+    asr_cuda_decoder_step: CanaryCudaDecoderStep = Field(
+        default=DEFAULT_CANARY_CUDA_DECODER_STEP,
+        description="onnx-canary-split decoder_step graph when the decoder runs on CUDA; "
+        "ignored on CPU and by every other ASR Backend Provider. "
+        "'fp32-with-quantized-retry' decodes with the fp32 step and decodes a window "
+        "again with the asr_decoder_quantization step, on CPU, when CTC alignment "
+        "rejects it, when it repeats a phrase, or when 5 s of its speech has no "
+        "aligned word. 'quantized' decodes every window with the "
+        "asr_decoder_quantization step, as on CPU.",
+    )
     asr_fallback_language: str = Field(
         default="en",
         description="Language used when a request gives no language hint and no "
@@ -170,38 +183,6 @@ class ServerSettings(ASRWindowSettings):
         "to degrade DER for five or more speakers. Has no observable effect while a "
         "4-speaker Diarization Model Selection is configured, since the estimate can "
         "never exceed 4. See ADR 0010.",
-    )
-
-    # ASR Window Cache ------------------------------------------------------
-    asr_cache: Literal["enabled", "disabled"] = Field(
-        default="disabled",
-        description="Reuse previously-computed ASR window results from disk, so "
-        "re-running audio that has already been transcribed skips the model "
-        "entirely. Keyed on the canonical PCM of each window plus everything "
-        "that can change a prediction; response-formatting and diarization "
-        "options are excluded, so changing those still hits. Disabled by "
-        "default because it introduces disk growth to a service that has none.",
-    )
-    asr_cache_dir: str | None = Field(
-        default=None,
-        description="Directory for the ASR window cache. MUST be on real disk: a "
-        "tmpfs path both competes for the memory the cache saves and loses every "
-        "entry on restart. None uses a directory under the user cache root.",
-    )
-    asr_cache_max_mb: int = Field(
-        default=1024,
-        ge=0,
-        description="Size cap for the ASR window cache, in megabytes. Least-"
-        "recently-accessed entries are evicted on write once the cap is exceeded. "
-        "0 disables the cap. Only digests and transcript tokens are stored — "
-        "never audio — so a few megabytes covers an hour of audio.",
-    )
-    asr_cache_ttl_days: float = Field(
-        default=30.0,
-        ge=0,
-        description="Lifetime of an ASR window cache entry, in days, applied "
-        "lazily on lookup: an expired entry is a miss and is removed. 0 disables "
-        "expiry, leaving the size cap as the only bound.",
     )
 
     # Server Warmup ---------------------------------------------------------
@@ -344,22 +325,6 @@ class ServerSettings(ASRWindowSettings):
         from coro.pipelines.spill import resolve_spill_dir
 
         self.transcript_spill_dir = resolve_spill_dir(self.transcript_spill_dir)
-        return self
-
-    @model_validator(mode="after")
-    def resolve_asr_cache_dir(self) -> ServerSettings:
-        """Resolve the ASR window cache directory to real disk, when enabled.
-
-        Strict Startup Validation, not lazy validation on first request: an
-        operator who mistypes a cache directory should find out when the server
-        starts. The Streaming Pipeline's spill resolution cannot cover this — it
-        only runs for one pipeline selector, while the cache applies to all.
-        """
-        if self.asr_cache != "enabled":
-            return self
-        from coro.cache.directory import resolve_cache_dir
-
-        self.asr_cache_dir = resolve_cache_dir(self.asr_cache_dir)
         return self
 
     @model_validator(mode="after")

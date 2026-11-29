@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, override
 
 import numpy as np
 
+from coro.backends.asr.onnx_canary_split_iobinding import WindowBinding, binding_device
 from coro.backends.asr.onnx_canary_split_language import _LANGUAGE_TOKEN_RE
 
 if TYPE_CHECKING:
@@ -127,6 +128,34 @@ def _split_canary_asr_class() -> type:
             # each _decoding call starts with empty decoder_mems so step 0
             # recomputes -- overlapping windows on this shared instance never
             # see each other's tensors.
+            first_step = decoder_mems.shape[2] == 0
+            if first_step:
+                device = binding_device(self._decoder_step)
+                self._kv_cache.binding = (
+                    None
+                    if device is None
+                    else WindowBinding(
+                        self._xattn_kv,
+                        self._decoder_step,
+                        _KV_TENSORS,
+                        device,
+                        encoder_embeddings,
+                        encoder_mask,
+                    )
+                )
+            binding = getattr(self._kv_cache, "binding", None)
+            if binding is not None:
+                return binding.step(input_ids if first_step else input_ids[:, -1:], decoder_mems)  # type: ignore[return-value]  # DeviceMemory stands in for decoder_mems between steps
+            return self._run_unbound(input_ids, encoder_embeddings, encoder_mask, decoder_mems)
+
+        def _run_unbound(
+            self,
+            input_ids: np.ndarray,
+            encoder_embeddings: np.ndarray,
+            encoder_mask: np.ndarray,
+            decoder_mems: np.ndarray,
+        ) -> tuple[np.ndarray, np.ndarray]:
+            """Run one decoder step with NumPy inputs and outputs through plain ``run``."""
             if decoder_mems.shape[2] == 0:
                 kv_outputs = self._xattn_kv.run(
                     _KV_TENSORS, {"encoder_embeddings": encoder_embeddings}

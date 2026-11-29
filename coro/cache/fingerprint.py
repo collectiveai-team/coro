@@ -34,6 +34,8 @@ from typing import TYPE_CHECKING, assert_never
 
 from coro.backends.asr.canary_ctc_alignment import CANARY_CTC_REVISION, CTC_INPUT_PADDING
 from coro.backends.asr.omnilingual_ctc_alignment import OMNILINGUAL_CTC_REVISION
+from coro.backends.asr.onnx_canary_split_retry import CANARY_DECODER_RETRY_REVISION
+from coro.cache.language_key import normalise_language
 from coro.settings.host import host_environment
 from coro.settings.selection import (
     DEFAULT_CANARY_ALIGNMENT_MODEL,
@@ -67,58 +69,6 @@ PREDICTION_AFFECTING_SETTINGS: tuple[tuple[str, frozenset[str]], ...] = (
 
 _ONNX_PROVIDERS = frozenset({"onnx-asr", "onnx-genai", "onnx-parakeet-prompt", "onnx-canary-split"})
 _NVIDIA_PROC_ROOT = Path("/proc/driver/nvidia/gpus")
-
-
-# MARK: Language Normalisation
-def normalise_language(language: str | None) -> str:
-    """Return a canonical language value for key derivation.
-
-    The three surfaces disagree today: one validates and strips, one forwards
-    the raw string, one coerces empty to absent. Normalising here means
-    equivalent spellings share an entry. This affects key derivation only —
-    never what is passed to the model — so it cannot change a prediction.
-
-    Args:
-        language: Language value as supplied by a request surface.
-
-    Returns:
-        The lowercased, stripped language, with underscores folded to hyphens,
-        or ``""`` when absent or blank.
-
-    """
-    if language is None:
-        return ""
-    return language.strip().lower().replace("_", "-")
-
-
-def base_language(language: str | None) -> str:
-    """Reduce a normalised language to its base subtag (``es-US`` -> ``es``).
-
-    The key-form half of what a base-subtag-resolving backend (onnx-canary-split)
-    decodes with: that backend's adapter resolves ``es-US`` and ``es`` to the
-    same ``<|es|>`` prefix token, so its cache keys must collapse the same way.
-    """
-    normalised = normalise_language(language)
-    return normalised.split("-")[0] if normalised else ""
-
-
-def resolved_language_key(language: str | None, *, fallback_language: str) -> str:
-    """Return the key form of a language for a base-subtag-resolving backend.
-
-    Such a backend also decodes an absent request language with its configured
-    fallback, so ``language=None`` must key identically to naming that
-    fallback. Pure string work -- no model is needed, so the lazy adapter path
-    still derives keys without loading one.
-
-    Args:
-        language: Language value as supplied by a request surface.
-        fallback_language: The backend's ``asr_fallback_language``.
-
-    Returns:
-        The base subtag of the language, or of the fallback when absent.
-
-    """
-    return base_language(language) or base_language(fallback_language)
 
 
 # MARK: Runtime And Accelerator Identity
@@ -304,12 +254,27 @@ def fingerprint_components(
         window_seconds=window_seconds,
         overlap_seconds=overlap_seconds,
         honours_prompt=honours_prompt,
-        provider_settings=tuple(
-            (name, getattr(settings, name))
-            for name, honouring_providers in PREDICTION_AFFECTING_SETTINGS
-            if provider in honouring_providers
+        provider_settings=(
+            *(
+                (name, getattr(settings, name))
+                for name, honouring_providers in PREDICTION_AFFECTING_SETTINGS
+                if provider in honouring_providers
+            ),
+            *_cuda_decoder_step_identity(settings, device),
         ),
     )
+
+
+def _cuda_decoder_step_identity(
+    settings: ServerSettings, device: str
+) -> tuple[tuple[str, str], ...]:
+    """Identify Canary's CUDA decoder step and retry rule; empty where they do not apply."""
+    if settings.backend_asr != "onnx-canary-split" or device != "cuda":
+        return ()
+    step = settings.asr_cuda_decoder_step
+    if step == "fp32-with-quantized-retry":
+        step = f"{step} r{CANARY_DECODER_RETRY_REVISION} onnx-asr {_module_version('onnx-asr')}"
+    return (("asr_cuda_decoder_step", step),)
 
 
 def asr_fingerprint(

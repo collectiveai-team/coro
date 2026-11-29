@@ -19,6 +19,7 @@ from coro.backends.asr.onnx_canary_split_language import (
     _partial_prompt_lid,
     resolve_canary_language,
 )
+from coro.backends.asr.onnx_canary_split_retry import RetryCountTable, keep_reading, retry_reason
 from coro.backends.asr.subword_tokens import words_from_text
 from coro.core.logger import get_logger
 
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from coro.backends.asr.canary_ctc_alignment import CanaryWordAligner
+    from coro.backends.asr.onnx_canary_split_retry import DecoderRetry, RetryReason
     from coro.backends.asr.onnx_canary_split_language import CanaryLidModel
 
     import numpy.typing as npt
@@ -76,8 +78,10 @@ class OnnxCanarySplitASRAdapter:
         word_aligner: CanaryWordAligner,
         admission: AdmissionController | None = None,
         fallback_language: str = "en",
+        decoder_retry: DecoderRetry | None = None,
     ) -> None:
         self._asr = asr
+        self._decoder_retry = decoder_retry
         # The ASR instance's vocab-derived `<|xx|>` map -- this checkpoint's
         # supported-language set, never a hardcoded list.
         self._language_tokens: dict[str, int] = asr.language_token_ids
@@ -87,12 +91,19 @@ class OnnxCanarySplitASRAdapter:
             max_concurrency=0, max_queue_depth=_DEFAULT_QUEUE_DEPTH
         )
         self._alignment_fallbacks = 0
-        self._alignment_fallbacks_lock = threading.Lock()
+        self._decoder_retries: RetryCountTable = {}
+        self._counts_lock = threading.Lock()
 
     @property
     def alignment_fallbacks_total(self) -> int:
         """Windows whose CTC word alignment failed and got evenly spread word timings."""
         return self._alignment_fallbacks
+
+    @property
+    def decoder_retries_total(self) -> RetryCountTable:
+        """Windows decoded again with the INT8 decoder step, per retry reason."""
+        with self._counts_lock:
+            return RetryCountTable(self._decoder_retries)
 
     @property
     def admission(self) -> AdmissionController:
@@ -189,30 +200,53 @@ class OnnxCanarySplitASRAdapter:
         audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
 
         async with self._admission.admit():
-            return await asyncio.to_thread(self._transcribe_window, audio, resolved)
+            return await asyncio.to_thread(self._transcribe_window, pcm, audio, resolved)
 
     def _transcribe_window(
-        self, audio: npt.NDArray[np.float32], language: str
+        self, pcm: bytes, audio: npt.NDArray[np.float32], language: str
     ) -> list[TranscriptToken]:
-        """Decode one window and align its text to the same audio.
+        """Decode one window, retry it with the INT8 decoder step when needed, and align it.
 
         A failed alignment does not fail the request: the window keeps its
         decoded words, with timings spread evenly across the window.
         """
+        text, tokens = self._decode_and_align(self._asr, audio, language)
+        retry = self._decoder_retry
+        if retry is not None:
+            spans = retry.speech_segmenter.speech_spans(pcm) if tokens is not None else []
+            reason = retry_reason(text, tokens, spans, len(audio))
+            if reason is not None:
+                self._count_retry(reason)
+                retried = self._decode_and_align(retry.asr, audio, language)
+                text, tokens = keep_reading(reason, (text, tokens), retried)
+        if tokens is not None:
+            return tokens
+        return self._spread_words(text, len(audio) / SAMPLE_RATE)
+
+    def _decode_and_align(
+        self, asr: SplitCanaryAsr, audio: npt.NDArray[np.float32], language: str
+    ) -> tuple[str, list[TranscriptToken] | None]:
+        """Decode one window with ``asr`` and align its text; None when alignment rejects it."""
         lengths = np.array([len(audio)], dtype=np.int64)
-        result = next(iter(self._asr.recognize_batch(audio[None, :], lengths, language=language)))
+        result = next(iter(asr.recognize_batch(audio[None, :], lengths, language=language)))
         text = (getattr(result, "text", "") or "").strip()
         if not text:
-            return []
+            return text, []
         try:
-            return self._word_aligner.align(audio, text)
+            return text, self._word_aligner.align(audio, text)
         except ValueError as error:
-            duration = len(audio) / SAMPLE_RATE
-            with self._alignment_fallbacks_lock:
-                self._alignment_fallbacks += 1
-            logger.warning(
-                "CTC word alignment failed for a %.2f s window (%s); spreading word timings.",
-                duration,
-                error,
-            )
-            return words_from_text(text, 0.0, duration)
+            logger.info("CTC word alignment rejected a decoded window: %s", error)
+            return text, None
+
+    def _spread_words(self, text: str, duration: float) -> list[TranscriptToken]:
+        """Count an alignment fallback and spread the window's words across it."""
+        with self._counts_lock:
+            self._alignment_fallbacks += 1
+        logger.warning(
+            "CTC word alignment failed for a %.2f s window; spreading word timings.", duration
+        )
+        return words_from_text(text, 0.0, duration)
+
+    def _count_retry(self, reason: RetryReason) -> None:
+        with self._counts_lock:
+            self._decoder_retries[reason] = self._decoder_retries.get(reason, 0) + 1

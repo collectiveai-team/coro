@@ -403,6 +403,20 @@ Each preset directory holds `(<item>.wav, <item>.ref.stm)` pairs, `long-form.jso
 preset builds the wideband preset of its set first. Item ids start with the
 preset key, so published-WER calibration ignores them.
 
+### Canary decoder step on CUDA
+
+ADR 0019 records `CORO_ASR_CUDA_DECODER_STEP`. Run of `.tmp/ami/vram_probe.py` on
+2026-11-28: RTX 3070 Laptop 8 GB, `canary-1b-v2` defaults, AMI `ES2002a_0_600`
+and `ES2003b_0_600` after `telephone_round_trip` (1200 s), process VRAM from
+`nvidia-smi` every 0.2 s. The third row loads the INT8 step on CUDA, which no
+setting selects.
+
+| Decoder step | VRAM after load | Peak VRAM | Wall |
+|---|---:|---:|---:|
+| `quantized` | 3582 MiB | 6026 MiB | 178.8 s |
+| `fp32-with-quantized-retry` | 4776 MiB | 6786 MiB | 92.6 s |
+| fp32, INT8 step on CUDA | 4734 MiB | 6960 MiB | 100.1 s |
+
 ### Published-WER calibration
 
 `fleurs` and `mls` are calibration sets: their aggregate **normalized ORC-WER**

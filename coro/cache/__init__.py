@@ -19,9 +19,9 @@ from coro.cache.fingerprint import (
     CACHE_FORMAT_VERSION,
     asr_fingerprint,
     fingerprint_components,
-    normalise_language,
     window_key,
 )
+from coro.cache.language_key import normalise_language
 from coro.cache.store import ASRCacheStore
 
 __all__ = [

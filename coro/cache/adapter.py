@@ -17,7 +17,8 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from coro.cache.fingerprint import resolved_language_key, window_key
+from coro.cache.fingerprint import window_key
+from coro.cache.language_key import resolved_language_key
 from coro.core.logger import get_logger
 
 if TYPE_CHECKING:

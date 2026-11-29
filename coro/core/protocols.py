@@ -37,6 +37,18 @@ class ASRAdapter(Protocol):
     ) -> list[TranscriptToken]: ...
 
 
+class SpeechSegmenter(Protocol):
+    """Protocol for the port that finds Speech Spans in 16 kHz mono s16le PCM.
+
+    Synchronous: callers run it in a worker thread. The threshold is fixed at
+    construction.
+    """
+
+    def speech_spans(self, pcm: bytes) -> list[tuple[int, int]]:
+        """Return the Speech Spans of ``pcm`` as ``[start, end)`` sample ranges."""
+        ...
+
+
 class DiarizationAdapter(Protocol):
     """Protocol for diarization adapters used by transcription pipelines."""
 
