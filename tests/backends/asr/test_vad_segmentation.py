@@ -1,5 +1,8 @@
 """VAD Segmentation: each Speech Span of a window is decoded by the wrapped ASR Adapter."""
 
+# botica: ignore-file[test-through-interface] -- the assertions read the in-memory inner
+# adapter this file builds and the public properties of the adapter
+
 from __future__ import annotations
 
 import asyncio

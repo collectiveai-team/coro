@@ -6,6 +6,9 @@ an in-memory Speech Segmenter whose one Speech Span starts 0.5 s into a window.
 A word at 0.6 s shows that VAD Segmentation ran; a word at 0.1 s that it did not.
 """
 
+# botica: ignore-file[test-through-interface] -- requests go through the HTTP endpoints; the
+# assertions read the in-memory backend adapter and Speech Segmenters this file builds
+
 from __future__ import annotations
 
 import json

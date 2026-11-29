@@ -13,26 +13,22 @@ import json
 from unittest.mock import patch
 
 import pytest
+from support.adapters import RecordingASR
 from support.factories import make_wav
 
 from coro.cli import main
 from coro.core.models import TranscriptToken
 
 
-class _FakeASR:
-    """ASR Adapter standing in for a model, so no model is ever loaded."""
+class _FakeASR(RecordingASR):
+    """In-memory ASR Adapter that decodes batches too, like the default onnx-canary-split."""
 
     honours_prompt = False
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str | None, str | None]] = []
-
-    async def transcribe_pcm(self, pcm, *, language=None, prompt=None):
-        self.calls.append((language, prompt))
-        return [TranscriptToken(start=0.0, end=0.1, text=" hola.", probability=0.9)]
+        super().__init__([TranscriptToken(start=0.0, end=0.1, text=" hola.", probability=0.9)])
 
     async def transcribe_pcm_batch(self, pcms, *, language=None, prompt=None):
-        """Decode each clip as ``transcribe_pcm`` does, like the default onnx-canary-split."""
         return [await self.transcribe_pcm(pcm, language=language, prompt=prompt) for pcm in pcms]
 
 
@@ -105,7 +101,7 @@ def test_it_reports_the_configuration_that_produced_the_result(
 def test_it_forwards_the_language_hint(audio_file, tmp_path, fake_asr, no_network):
     _run(str(audio_file), "-o", str(tmp_path / "out.json"), "--language", "es")
 
-    assert fake_asr.calls[0][0] == "es"
+    assert fake_asr.languages[0] == "es"
 
 
 def test_it_accepts_server_settings_flags(audio_file, tmp_path, fake_asr, no_network, capsys):

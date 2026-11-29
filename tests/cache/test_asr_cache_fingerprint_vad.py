@@ -50,7 +50,7 @@ def test_an_enabled_slug_default_matches_its_explicit_vad_segmentation(overrides
     ],
 )
 def test_a_disabled_slug_keeps_the_fingerprint_of_its_raw_configuration(overrides, raw):
-    """canary-1b-v2 without VAD Segmentation keeps the key it had before issue 06b."""
+    """canary-1b-v2 without VAD Segmentation keeps the key of its raw configuration."""
     assert _slug_fingerprint(**overrides) == _slug_fingerprint(**raw)
 
 
@@ -111,7 +111,7 @@ def test_parakeet_keys_change_from_the_configuration_without_vad_segmentation():
     assert _slug_fingerprint(model_asr="parakeet-tdt-0.6b-v3") != without
 
 
-# MARK: VAD Segmentation ASR Adapter (#153, issue 04a)
+# MARK: VAD Segmentation ASR Adapter
 def test_the_vad_segmentation_adapter_records_its_setting_threshold_and_onnx_asr_version():
     components = fingerprint_components(
         ServerSettings(

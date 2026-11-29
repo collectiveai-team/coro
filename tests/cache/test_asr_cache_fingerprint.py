@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import pytest
 
+from coro.backends.asr.canary_decode_cap import CANARY_DECODE_CAP_REVISION
+from coro.backends.asr.canary_word_loops import CANARY_WORD_LOOP_RECOVERY_REVISION
 from coro.cache.fingerprint import (
     CACHE_FORMAT_VERSION,
     asr_fingerprint,
@@ -47,8 +49,7 @@ def _fingerprint(**overrides) -> str:
 # MARK: Fingerprint Inputs
 def test_the_same_configuration_fingerprints_the_same():
     # The CPU runtime version is part of the key: 1.31.1 must not reuse
-    # predictions cached under 1.31.0. Changed once in #153 issue 05, when the
-    # onnx-asr VAD settings left the fingerprint.
+    # predictions cached under 1.31.0.
     assert _fingerprint() == "16858ed9612ecb00d4c297009901bdf4"
 
 
@@ -119,30 +120,15 @@ def test_only_canary_fingerprints_include_the_ctc_model_and_its_runtime():
     assert "canary-ctc " not in runtime_identity("onnx-asr")
 
 
-def test_canary_fingerprints_on_every_device_include_the_word_loop_recovery_rule(monkeypatch):
-    import coro.cache.fingerprint as fingerprint
-
-    settings = {"backend_asr": "onnx-canary-split", "asr_device": "cpu"}
-    before = _fingerprint(**settings)
-    monkeypatch.setattr(fingerprint, "CANARY_WORD_LOOP_RECOVERY_REVISION", "next")
-
-    assert _fingerprint(**settings) != before
-    assert "word-loop-recovery " not in runtime_identity("onnx-asr")
-
-
 @pytest.mark.parametrize(
-    ("backend", "changes_key"),
+    ("backend", "has_rules"),
     [("onnx-canary-split", True), ("onnx-asr", False), ("faster-whisper", False)],
 )
-def test_the_decode_cap_rule_separates_only_canary_window_caches(backend, changes_key, monkeypatch):
-    """Per-item EOS and the decode cap change batched Canary outputs (#153, issue 13)."""
-    import coro.cache.fingerprint as fingerprint
+def test_only_canary_fingerprints_include_the_word_loop_and_decode_cap_rules(backend, has_rules):
+    identity = runtime_identity(backend)
 
-    settings = {"backend_asr": backend, "asr_device": "cpu"}
-    before = _fingerprint(**settings)
-    monkeypatch.setattr(fingerprint, "CANARY_DECODE_CAP_REVISION", "next")
-
-    assert (_fingerprint(**settings) != before) == changes_key
+    assert (f"word-loop-recovery r{CANARY_WORD_LOOP_RECOVERY_REVISION}" in identity) == has_rules
+    assert (f"decode-cap r{CANARY_DECODE_CAP_REVISION}" in identity) == has_rules
 
 
 @pytest.mark.parametrize(

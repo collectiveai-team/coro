@@ -4,6 +4,9 @@ The backend adapter and the Silero builder are replaced with in-memory ones, so
 no model loads.
 """
 
+# botica: ignore-file[test-through-interface] -- the assertions read the in-memory fakes
+# that the builders return
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -14,10 +17,8 @@ from starlette.testclient import TestClient
 from coro.app import create_app
 from coro.backends.asr import factory as asr_factory
 from coro.backends.asr import silero_segmenter
-from coro.backends.asr.factory import LazyASRAdapter, build_asr_adapter_stack
+from coro.backends.asr.factory import build_asr_adapter_stack
 from coro.backends.asr.lazy_adapter import LazyBatchASRAdapter
-from coro.backends.asr.vad_segmentation import VadSegmentationASRAdapter
-from coro.cache.adapter import CachingASRAdapter
 from coro.core.models import TranscriptToken
 from coro.settings import ServerSettings
 from coro.settings.selection import TUNED_SILERO_PARAMETERS, SileroParameters
@@ -25,6 +26,7 @@ from support.adapters import RecordingASR
 from support.speech_segmenter import FixedSpeechSegmenter
 
 PCM = b"\x00\x00" * 16000
+SPAN_BYTES = 8000 * 2
 WHISPER_WITH_SEGMENTATION = {
     "model_asr": "whisper-large-v3-turbo",
     "asr_vad": "enabled",
@@ -55,33 +57,45 @@ def segmenters(monkeypatch) -> list[tuple[str, SileroParameters, FixedSpeechSegm
     return built
 
 
-@pytest.fixture
-def backend(monkeypatch) -> list[dict]:
-    """Serve the ASR Backend Adapter Factory a RecordingASR, keeping its options."""
+def _serve_backend(monkeypatch, adapter_class) -> list[dict]:
     builds: list[dict] = []
 
     def build(settings, **options):
-        builds.append({"adapter": RecordingASR(), **options})
+        builds.append({"adapter": adapter_class(), **options})
         return builds[-1]["adapter"]
 
     monkeypatch.setattr(asr_factory, "build_asr_adapter", build)
     return builds
 
 
+@pytest.fixture
+def backend(monkeypatch) -> list[dict]:
+    """Serve the ASR Backend Adapter Factory a RecordingASR, keeping its options."""
+    return _serve_backend(monkeypatch, RecordingASR)
+
+
+@pytest.fixture
+def batch_backend(monkeypatch) -> list[dict]:
+    """Serve the ASR Backend Adapter Factory a BatchRecordingASR, keeping its options."""
+    return _serve_backend(monkeypatch, lambda: BatchRecordingASR())
+
+
 def _settings(tmp_path, **overrides) -> ServerSettings:
     return ServerSettings(_env_file=None, asr_cache_dir=str(tmp_path / "cache"), **overrides)
 
 
-def test_the_stack_is_cache_then_vad_segmentation_then_lazy_then_backend(
+@pytest.mark.asyncio
+async def test_a_lazy_stack_builds_on_the_first_window_and_decodes_only_its_speech(
     tmp_path, segmenters, backend, undetectable_filesystem
 ):
     settings = _settings(tmp_path, asr_cache="enabled", **WHISPER_WITH_SEGMENTATION)
 
     stack = build_asr_adapter_stack(settings, lazy=True)
+    built_before_the_first_window = (len(backend), len(segmenters))
+    await stack.transcribe_pcm(PCM)
 
-    assert isinstance(stack, CachingASRAdapter)
-    assert isinstance(stack.inner, VadSegmentationASRAdapter)
-    assert isinstance(stack.inner.inner, LazyASRAdapter)
+    assert built_before_the_first_window == (0, 0)
+    assert backend[0]["adapter"].window_sizes == [SPAN_BYTES]
 
 
 def test_silero_runs_on_cpu_with_the_configured_threshold(tmp_path, segmenters, backend):
@@ -112,12 +126,15 @@ def test_the_backend_builder_gets_the_same_speech_segmenter(tmp_path, segmenters
         {"model_asr": "parakeet-tdt-0.6b-v3", "asr_vad": "disabled"},
     ],
 )
-def test_no_wrapper_when_disabled(tmp_path, segmenters, backend, overrides):
-    stack = build_asr_adapter_stack(_settings(tmp_path, **overrides))
+@pytest.mark.asyncio
+async def test_the_backend_gets_the_whole_window_when_disabled(
+    tmp_path, segmenters, backend, overrides
+):
+    await build_asr_adapter_stack(_settings(tmp_path, **overrides)).transcribe_pcm(PCM)
 
-    assert not isinstance(stack, VadSegmentationASRAdapter)
     assert segmenters == []
     assert "speech_segmenter" not in backend[0]
+    assert backend[0]["adapter"].window_sizes == [len(PCM)]
 
 
 @pytest.mark.parametrize(
@@ -127,32 +144,33 @@ def test_no_wrapper_when_disabled(tmp_path, segmenters, backend, overrides):
         {"backend_asr": "onnx-asr", "model_asr": "m", "asr_onnx_vad": "enabled"},
     ],
 )
-def test_parakeet_and_the_onnx_vad_alias_get_the_vad_segmentation_wrapper(
+@pytest.mark.asyncio
+async def test_parakeet_and_the_onnx_vad_alias_decode_only_the_speech_spans(
     tmp_path, segmenters, backend, overrides
 ):
-    stack = build_asr_adapter_stack(_settings(tmp_path, **overrides))
+    await build_asr_adapter_stack(_settings(tmp_path, **overrides)).transcribe_pcm(PCM)
 
-    assert isinstance(stack, VadSegmentationASRAdapter)
     assert [(device, parameters) for device, parameters, _ in segmenters] == [
         ("cpu", TUNED_SILERO_PARAMETERS)
     ]
+    assert backend[0]["adapter"].window_sizes == [SPAN_BYTES]
 
 
 @pytest.mark.parametrize(
     ("model_asr", "decodes_batch"),
     [("parakeet-tdt-0.6b-v3", True), ("canary-1b-v2", True), ("whisper-large-v3-turbo", False)],
 )
-def test_the_lazy_adapter_offers_batch_decoding_only_for_batch_providers(
-    tmp_path, segmenters, backend, model_asr, decodes_batch
+@pytest.mark.asyncio
+async def test_a_lazy_stack_decodes_speech_spans_in_batches_only_for_batch_providers(
+    tmp_path, segmenters, batch_backend, model_asr, decodes_batch
 ):
     settings = _settings(tmp_path, model_asr=model_asr, asr_vad="enabled")
 
-    stack = build_asr_adapter_stack(settings, lazy=True)
+    await build_asr_adapter_stack(settings, lazy=True).transcribe_pcm(PCM)
 
-    assert isinstance(stack, VadSegmentationASRAdapter)
-    assert isinstance(stack.inner, LazyASRAdapter)
-    assert hasattr(stack.inner, "transcribe_pcm_batch") is decodes_batch
-    assert backend == []
+    (build,) = batch_backend
+    assert build["adapter"].batches == ([[8000]] if decodes_batch else [])
+    assert build["adapter"].window_sizes == ([] if decodes_batch else [SPAN_BYTES])
 
 
 @pytest.mark.asyncio

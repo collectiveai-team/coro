@@ -6,6 +6,9 @@ amplitude, at the burst's start. A decoder that read the zero padding of a
 batch, or mixed up the rows, would answer different words or times.
 """
 
+# botica: ignore-file[test-through-interface] -- the assertions read the in-memory fakes
+# this file builds (batch_sizes) and the public counters of the adapters
+
 from __future__ import annotations
 
 from types import SimpleNamespace

@@ -4,6 +4,9 @@ A fully cached re-run skips the model load, not just inference, so the
 assertions are on whether the deferred builder ran.
 """
 
+# botica: ignore-file[test-through-interface] -- the assertions read the builds of the in-memory
+# builder this file defines and the public LazyASRAdapter.loaded property
+
 from __future__ import annotations
 
 import pytest
@@ -70,7 +73,7 @@ async def test_the_adapter_is_built_only_once(store):
     assert len(built) == 1
 
 
-# MARK: LazyASRAdapter.detect_language (ticket 05)
+# MARK: LazyASRAdapter.detect_language
 @pytest.mark.asyncio
 async def test_lazy_adapter_never_builds_for_a_provider_without_auto_lid():
     """detects_language=False (the default): a fully-cached run must load nothing.

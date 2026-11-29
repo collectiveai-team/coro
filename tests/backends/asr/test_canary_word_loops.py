@@ -1,5 +1,8 @@
 """Canary word loops that exceed the CTC frame budget are cut before word times."""
 
+# botica: ignore-file[test-through-interface] -- the assertions read the in-memory fakes
+# this file builds and the adapter's public counters
+
 from __future__ import annotations
 
 from types import SimpleNamespace

@@ -1,10 +1,14 @@
 """The split Canary decode loop finishes each batch item at its EOS or its decode cap.
 
-The model is the real ``_NemoConformerAEDSplitDecode`` class with an in-memory
-decoder step: row ``r`` of a batch follows the token script chosen by its
-encoder embeddings, indexed by how many tokens it decoded, whatever the other
+The tests call ``recognize_batch`` of the real ``_NemoConformerAEDSplitDecode``
+class, built around an in-memory encoder and decoder step instead of ONNX
+sessions. The first sample of a waveform picks its token script; row ``r``
+follows that script, indexed by how many tokens it decoded, whatever the other
 rows do. A script continues after EOS, as Canary does when it is fed EOS.
 """
+
+# botica: ignore-file[test-through-interface] -- the constructor loads three ONNX sessions, so
+# _model sets the attributes it would set; the tests call only recognize_batch and decode_cap_hits
 
 from __future__ import annotations
 
@@ -35,6 +39,7 @@ EOS = _IDS["<|endoftext|>"]
 UNO, DOS, TRES, LOOP = (_IDS[" uno"], _IDS[" dos"], _IDS[" tres"], _IDS[" loop"])
 _PREFIX_LEN = 10
 _FRAME_SECONDS = 0.08
+SAMPLE_RATE = 16_000
 
 SCRIPTS = {
     0: [UNO, EOS, TRES, TRES, TRES, EOS],  # stops early, then goes on if fed EOS
@@ -65,74 +70,91 @@ class FakeDecoderStep:
         return logits, mems
 
 
-def _model():
-    """Build the split class around the fake step without loading ONNX sessions."""
-    asr = object.__new__(_split_canary_asr_class())
-    step = FakeDecoderStep()
-    asr.config = {}
-    asr._vocab = _VOCAB
-    asr._tokens = dict(_IDS)
-    asr._eos_token_id = EOS
-    asr._decoder = step
-    asr._decode = step
-    asr._kv_cache = threading.local()
-    asr._transcribe_input = np.array(
-        [[_IDS[" "], *(_IDS[t] for t in _PREFIX[1:7]), *(_IDS[t] for t in _PREFIX[8:11])]],
-        dtype=np.int64,
-    )
-    return asr
-
-
-def _encoded(scripts: list[int], seconds: list[float]):
-    frames = max(round(s / _FRAME_SECONDS) for s in seconds)
-    embeddings = np.zeros((len(scripts), frames, 4), dtype=np.float32)
-    embeddings[:, 0, 0] = scripts
-    mask = np.zeros((len(scripts), frames), dtype=np.int64)
-    for row, s in enumerate(seconds):
-        mask[row, : round(s / _FRAME_SECONDS)] = 1
+def _encode(waveforms, waveforms_len):
+    """Encode each waveform to one frame per 80 ms, carrying its script in frame 0."""
+    frames = np.maximum(np.rint(waveforms_len / SAMPLE_RATE / _FRAME_SECONDS), 1).astype(np.int64)
+    embeddings = np.zeros((len(waveforms), int(frames.max()), 4), dtype=np.float32)
+    embeddings[:, 0, 0] = waveforms[:, 0]
+    mask = (np.arange(embeddings.shape[1])[None, :] < frames[:, None]).astype(np.int64)
     return embeddings, mask
 
 
-def _ids(asr, scripts, seconds, decoding=None):
-    decoding = decoding or type(asr)._decoding
-    return [list(ids) for ids, _, _ in decoding(asr, *_encoded(scripts, seconds), language="en")]
+def _model(asr_class=None):
+    """Build ``asr_class`` around the in-memory encoder and step, without ONNX sessions."""
+    asr = object.__new__(asr_class or _split_canary_asr_class())
+    step = FakeDecoderStep()
+    asr.config = {}
+    vars(asr).update(
+        _vocab=_VOCAB,
+        _tokens=dict(_IDS),
+        _eos_token_id=EOS,
+        _preprocessor=lambda waveforms, waveforms_len: (waveforms, waveforms_len),
+        _encode=_encode,
+        _decoder=step,
+        _decode=step,
+        _kv_cache=threading.local(),
+        _transcribe_input=np.array(
+            [[_IDS[" "], *(_IDS[t] for t in _PREFIX[1:7]), *(_IDS[t] for t in _PREFIX[8:11])]],
+            dtype=np.int64,
+        ),
+    )
+    return asr, step
+
+
+def _waveforms(scripts: list[int], seconds: list[float]):
+    lengths = np.array([round(s * SAMPLE_RATE) for s in seconds], dtype=np.int64)
+    waveforms = np.zeros((len(scripts), int(lengths.max())), dtype=np.float32)
+    waveforms[:, 0] = scripts
+    return waveforms, lengths
+
+
+def _recognize(asr, scripts, seconds, **kwargs):
+    return list(
+        asr.recognize_batch(*_waveforms(scripts, seconds), **(kwargs or {"language": "en"}))
+    )
+
+
+def _tokens(asr, scripts, seconds):
+    return [result.tokens for result in _recognize(asr, scripts, seconds)]
 
 
 def test_batched_items_decode_as_they_do_one_by_one():
-    asr = _model()
-    alone = [_ids(asr, [script], [2.0])[0] for script in (0, 1)]
+    asr, _ = _model()
+    alone = [_tokens(asr, [script], [2.0])[0] for script in (0, 1)]
 
-    assert _ids(asr, [0, 1], [2.0, 2.0]) == alone == [[UNO], [UNO, DOS, TRES, DOS]]
+    assert (
+        _tokens(asr, [0, 1], [2.0, 2.0]) == alone == [[" uno"], [" uno", " dos", " tres", " dos"]]
+    )
 
 
 def test_onnx_asr_keeps_the_tokens_decoded_after_an_items_eos():
     """The contamination this override removes (#153, issue 13)."""
-    asr = _model()
+    asr, _ = _model(NemoConformerAED)
 
-    assert _ids(asr, [0, 1], [2.0, 2.0], NemoConformerAED._decoding)[0] != [UNO]
+    assert _tokens(asr, [0, 1], [2.0, 2.0])[0] != [" uno"]
 
 
 def test_logprobs_cover_only_the_tokens_before_eos():
-    asr = _model()
+    asr, _ = _model()
 
-    results = list(asr._decoding(*_encoded([0, 1], [2.0, 2.0]), language="en"))
+    results = _recognize(asr, [0, 1], [2.0, 2.0])
 
-    assert [len(logprobs) for _, _, logprobs in results] == [1, 4]
+    assert [len(result.logprobs) for result in results] == [1, 4]
 
 
 def test_an_item_without_eos_stops_at_its_cap_and_is_reported():
-    asr = _model()
+    asr, _ = _model()
 
-    ids = _ids(asr, [1, 2], [2.0, 3.0])
+    tokens = _tokens(asr, [1, 2], [2.0, 3.0])
 
-    assert ids[0] == [UNO, DOS, TRES, DOS]
-    assert ids[1] == [LOOP] * (DECODE_CAP_BASE_TOKENS + 3 * DECODE_CAP_TOKENS_PER_SECOND)
+    assert tokens[0] == [" uno", " dos", " tres", " dos"]
+    assert tokens[1] == [" loop"] * (DECODE_CAP_BASE_TOKENS + 3 * DECODE_CAP_TOKENS_PER_SECOND)
     assert asr.decode_cap_hits() == [False, True]
 
 
 def test_cap_hits_belong_to_the_thread_that_decoded():
-    asr = _model()
-    _ids(asr, [2], [1.0])
+    asr, _ = _model()
+    _tokens(asr, [2], [1.0])
     other: list[list[bool]] = []
 
     thread = threading.Thread(target=lambda: other.append(asr.decode_cap_hits()))
@@ -150,10 +172,10 @@ def test_the_cap_grows_with_the_audio_duration():
 
 
 def test_the_sequence_limit_still_bounds_a_long_capped_item():
-    asr = _model()
+    asr, _ = _model()
     asr.config = {"max_sequence_length": _PREFIX_LEN + 50}
 
-    assert len(_ids(asr, [2], [28.0])[0]) == 50
+    assert len(_tokens(asr, [2], [28.0])[0]) == 50
     assert asr.decode_cap_hits() == [False]
 
 
@@ -163,12 +185,10 @@ def test_the_sequence_limit_still_bounds_a_long_capped_item():
 )
 def test_one_item_matches_onnx_asr_when_no_cap_is_hit(script, kwargs):
     """Guards the copied prefix and output code against onnx-asr drift."""
-    asr = _model()
-    encoded = _encoded([script], [2.0])
+    ours, our_step = _model()
+    theirs, their_step = _model(NemoConformerAED)
 
-    ours = [(list(i), list(p)) for i, _, p in asr._decoding(*encoded, **kwargs)]
-    theirs = [(list(i), list(p)) for i, _, p in NemoConformerAED._decoding(asr, *encoded, **kwargs)]
-
-    assert ours == theirs
-    ours_prompt, theirs_prompt = asr._decoder.prompts
-    assert ours_prompt == theirs_prompt
+    assert _recognize(ours, [script], [2.0], **kwargs) == _recognize(
+        theirs, [script], [2.0], **kwargs
+    )
+    assert our_step.prompts == their_step.prompts
