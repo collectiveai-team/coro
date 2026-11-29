@@ -17,10 +17,10 @@ from coro.cache.fingerprint import (
     CACHE_FORMAT_VERSION,
     asr_fingerprint,
     fingerprint_components,
-    normalise_language,
     runtime_identity,
     window_key,
 )
+from coro.cache.language_key import normalise_language
 from coro.settings import ServerSettings
 
 _PCM = b"\x01\x02" * 800

@@ -13,7 +13,7 @@ import numpy as np
 
 from coro.backends.asr.errors import AsrUnsupportedLanguageError
 from coro.backends.asr.nemo_checkpoint import resolve_target_language
-from coro.cache.fingerprint import normalise_language
+from coro.cache.language_key import normalise_language
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -67,7 +67,7 @@ def resolve_canary_language(language: str | None, language_tokens: dict[str, int
     """Resolve a request language to a Canary ``<|xx|>`` vocab code.
 
     Composed from the two normalisers the codebase already has (no third one
-    is added): :func:`coro.cache.fingerprint.normalise_language` handles the
+    is added): :func:`coro.cache.language_key.normalise_language` handles the
     spelling (strip / lowercase / underscore-to-hyphen), then NeMo's
     :func:`~coro.backends.asr.nemo_checkpoint.resolve_target_language` does the
     exact-then-primary-subtag match against the vocab-derived token map --
