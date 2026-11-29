@@ -246,25 +246,27 @@ all three arms' adapters resident simultaneously — not a per-arm figure;
 ### Canary on CUDA: fp32 decoder step with an INT8 retry
 
 On CUDA, `decoder_step.dynamic_v1_quint8.onnx` runs its `MatMulInteger` and
-`DynamicQuantizeLinear` nodes on the CPU execution provider, so
-`CORO_ASR_CUDA_DECODER_STEP=fp32-with-quantized-retry` (the default) decodes with
-the fp32 `decoder_step.onnx` (609 MB download) and retries a window with the INT8
-step on CPU (ADR 0019, #153 issue 09).
+`DynamicQuantizeLinear` nodes on the CPU execution provider. The default
+`CORO_ASR_CUDA_DECODER_STEP=fp32-with-quantized-retry` decodes with the fp32
+`decoder_step.onnx`, a 609 MB download. It decodes a window again with the INT8
+step on CPU when the fp32 reading fails. ADR 0019 and #153 issue 09 record the
+decision.
 
-Host: RTX 3070 Laptop 8 GB. Two AMI telephone clips (`ES2002a_0_600`,
-`ES2003b_0_600`, 1200 s), `canary-1b-v2` defaults, process VRAM sampled with
-`nvidia-smi` every 0.2 s.
+Host: RTX 3070 Laptop 8 GB. Audio: two AMI telephone clips, `ES2002a_0_600` and
+`ES2003b_0_600`, 1200 s in total. Model: `canary-1b-v2` defaults. Process VRAM
+was sampled with `nvidia-smi` every 0.2 s.
 
 | Decoder step | VRAM after load | Peak VRAM | Wall |
 |---|---:|---:|---:|
-| `quantized` (INT8) | 3582 MiB | 6026 MiB | 178.8 s |
-| `fp32-with-quantized-retry`, retry on CPU | 4776 MiB | 6786 MiB | 92.6 s |
-| fp32, retry step on CUDA (not offered) | 4734 MiB | 6960 MiB | 100.1 s |
+| `quantized`, INT8 | 3582 MiB | 6026 MiB | 178.8 s |
+| `fp32-with-quantized-retry`, INT8 retry on CPU | 4776 MiB | 6786 MiB | 92.6 s |
+| fp32, INT8 retry on CUDA | 4734 MiB | 6960 MiB | 100.1 s |
 
-The fp32 step adds about 1.2 GiB at load and 0.75 GiB at peak. A retry step on
-CUDA saves no memory and is slower, because its integer nodes still run on the
-CPU execution provider. Size `CORO_ASR_MAX_CONCURRENCY` for the GPU; set
-`CORO_ASR_CUDA_DECODER_STEP=quantized` where VRAM is short.
+The fp32 step adds about 1.2 GiB of VRAM at load and 0.75 GiB at peak. With the
+INT8 retry step on CUDA, peak VRAM is 174 MiB higher and the run is 7.5 s slower,
+because its integer nodes run on the CPU execution provider. Coro has no
+setting for that arm. Set `CORO_ASR_CUDA_DECODER_STEP=quantized` on a GPU with
+less free VRAM, and size `CORO_ASR_MAX_CONCURRENCY` for the GPU.
 
 ### Diarization Model Selection: Sortformer v2.1 was **not** adopted
 

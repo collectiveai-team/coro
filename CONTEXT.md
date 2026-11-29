@@ -363,6 +363,22 @@ The language an **ASR Adapter** decodes with when a request carries none and
 Warmup passes it explicitly for backends that publish one.
 _Avoid_: A hardcoded silent default hidden inside a backend, per-window fallback re-evaluation
 
+**Speech Segmenter**:
+The port (`coro/core/protocols.py`) that returns the **Speech Spans** of 16 kHz
+mono PCM. Its adapter is `SileroSpeechSegmenter`, over onnx-asr's Silero VAD.
+_Avoid_: VAD helper, speech detector
+
+**Speech Span**:
+A `[start, end)` sample range of a window that a **Speech Segmenter** marks as speech.
+_Avoid_: VAD segment, voiced region
+
+**Decoder Retry**:
+On CUDA, the `onnx-canary-split` **ASR Adapter** decodes with the fp32
+`decoder_step` and decodes a window again with the quantized step on CPU when
+its fp32 reading fails CTC alignment, repeats a phrase, or leaves speech
+without aligned words (`CORO_ASR_CUDA_DECODER_STEP`, ADR 0019).
+_Avoid_: Retry model, fallback decoder
+
 **ML Model Integration**:
 A package module under `backends/` that adapts an external ASR or diarization backend.
 _Avoid_: Pydantic model, response schema

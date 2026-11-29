@@ -55,7 +55,7 @@ _WORD_CHARS = re.compile(r"\W+")
 
 @dataclass(frozen=True)
 class DecoderRetry:
-    """The INT8 model a window is decoded with again, and the Speech Segmenter for trigger 3."""
+    """The ASR copy with the INT8 decoder step, and the Speech Segmenter it checks."""
 
     asr: SplitCanaryAsr
     speech_segmenter: SpeechSegmenter

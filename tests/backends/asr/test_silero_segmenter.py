@@ -5,7 +5,6 @@ from __future__ import annotations
 import sys
 import wave
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import numpy as np
 import onnxruntime as rt
@@ -68,9 +67,20 @@ def test_feeds_silero_one_normalised_float_waveform():
     np.testing.assert_array_equal(waveforms[0, :2], [0.5, -1.0])
 
 
+class FakeOnnxAsr:
+    """An ``onnx_asr`` module stand-in that records its ``load_vad`` calls."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[tuple, dict]] = []
+
+    def load_vad(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        return RecordingVad([])
+
+
 @pytest.fixture
 def fake_onnx_asr(monkeypatch):
-    module = SimpleNamespace(load_vad=MagicMock(return_value=RecordingVad([])))
+    module = FakeOnnxAsr()
     monkeypatch.setitem(sys.modules, "onnx_asr", module)
     monkeypatch.setitem(sys.modules, "onnx_asr.vad", SimpleNamespace(BaseVad=RecordingVad))
     return module
@@ -79,7 +89,7 @@ def fake_onnx_asr(monkeypatch):
 def test_builder_loads_silero_with_tuned_options_and_device_providers(fake_onnx_asr):
     build_silero_speech_segmenter(device="cpu")
 
-    args, kwargs = fake_onnx_asr.load_vad.call_args
+    ((args, kwargs),) = fake_onnx_asr.calls
     assert args == ("silero",)
     assert kwargs["providers"] == ["CPUExecutionProvider"]
     assert isinstance(kwargs["sess_options"], rt.SessionOptions)
@@ -123,10 +133,12 @@ def _with_vad_spans(vad, samples: np.ndarray) -> list[tuple[int, int]]:
 @pytest.mark.real_model
 def test_speech_spans_match_the_onnx_asr_vad_path():
     """The adapter returns the spans onnx-asr VAD's own ``with_vad`` path decodes."""
-    samples = _speech_with_pauses()
-    segmenter = build_silero_speech_segmenter(device="cpu")
+    import onnx_asr
 
-    spans = segmenter.speech_spans(_pcm(samples))
+    samples = _speech_with_pauses()
+    vad = onnx_asr.load_vad("silero", providers=["CPUExecutionProvider"])
+
+    spans = SileroSpeechSegmenter(vad).speech_spans(_pcm(samples))
 
     assert len(spans) > 1
-    assert spans == _with_vad_spans(segmenter._vad, samples)
+    assert spans == _with_vad_spans(vad, samples)
