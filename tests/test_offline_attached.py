@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from support.adapters import BatchRecordingASR
 from support.factories import make_app, make_wav
 from httpx import ASGITransport, AsyncClient
 
@@ -113,25 +114,23 @@ async def test_a_server_error_is_surfaced(audio_file, monkeypatch):
         await transcribe_attached(str(audio_file), server_url="http://server")
 
 
-def test_the_cli_attaches_only_when_a_server_url_is_given(server, audio_file, tmp_path):
+def test_the_cli_attaches_only_when_a_server_url_is_given(
+    server, audio_file, tmp_path, monkeypatch, whole_input_speech_segmenter
+):
     """Without the flag nothing is contacted; the fixture would record an upload."""
-    from unittest.mock import patch
-
+    from coro.backends.asr import factory
     from coro.cli import main
     from coro.core.models import TranscriptToken
 
-    class _FakeASR:
-        honours_prompt = False
+    local = BatchRecordingASR(
+        [TranscriptToken(start=0.0, end=0.1, text=" local.", probability=0.9)]
+    )
+    monkeypatch.setattr(factory, "build_asr_adapter", lambda settings, **options: local)
 
-        async def transcribe_pcm(self, pcm, *, language=None, prompt=None):
-            return [TranscriptToken(start=0.0, end=0.1, text=" local.", probability=0.9)]
-
-    with patch(
-        "coro.backends.asr.factory.build_asr_adapter", autospec=True, return_value=_FakeASR()
-    ):
-        main(["run", str(audio_file), "-o", str(tmp_path / "out.json")])
+    main(["run", str(audio_file), "-o", str(tmp_path / "out.json")])
 
     assert server.uploads == []
+    assert local.window_sizes != []
 
 
 def test_the_cli_attaches_when_a_server_url_is_given(server, audio_file, tmp_path, capsys):

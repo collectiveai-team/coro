@@ -13,23 +13,18 @@ import json
 from unittest.mock import patch
 
 import pytest
-from support.adapters import RecordingASR
+from support.adapters import BatchRecordingASR
 from support.factories import make_wav
 
 from coro.cli import main
 from coro.core.models import TranscriptToken
 
 
-class _FakeASR(RecordingASR):
-    """In-memory ASR Adapter that decodes batches too, like the default onnx-canary-split."""
-
-    honours_prompt = False
+class _FakeASR(BatchRecordingASR):
+    """In-memory ASR Adapter answering " hola." for every window."""
 
     def __init__(self) -> None:
         super().__init__([TranscriptToken(start=0.0, end=0.1, text=" hola.", probability=0.9)])
-
-    async def transcribe_pcm_batch(self, pcms, *, language=None, prompt=None):
-        return [await self.transcribe_pcm(pcm, language=language, prompt=prompt) for pcm in pcms]
 
 
 @pytest.fixture
