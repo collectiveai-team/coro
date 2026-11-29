@@ -1,5 +1,8 @@
 """Canary on CUDA: a window decoded with the fp32 step is retried with the INT8 step."""
 
+# botica: ignore-file[test-through-interface] -- the assertions read the in-memory fakes
+# this file builds (TextAsr calls, RecordingSession files) and the adapter's public counters
+
 from __future__ import annotations
 
 import shutil

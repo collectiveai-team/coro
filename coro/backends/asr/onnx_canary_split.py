@@ -170,6 +170,10 @@ License:
     stability -- see docs/benchmark.md.
 """
 
+# botica: ignore-file[architecture-vocabulary] -- port and adapter names follow CONTEXT.md
+# (Speech Segmenter port, Silero adapter); the judge flags this file at 0.76-0.84 whatever
+# the names, see #162
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
