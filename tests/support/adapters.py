@@ -44,6 +44,18 @@ class RecordingASR:
         return list(self.tokens)
 
 
+class BatchRecordingASR(RecordingASR):
+    """A ``RecordingASR`` that also decodes batches, as the default onnx-canary-split does."""
+
+    honours_prompt = False
+
+    async def transcribe_pcm_batch(
+        self, pcms: list[bytes], *, language: str | None = None, prompt: str | None = None
+    ) -> list[list[TranscriptToken]]:
+        """Decode each clip as ``transcribe_pcm`` does."""
+        return [await self.transcribe_pcm(pcm, language=language, prompt=prompt) for pcm in pcms]
+
+
 class FixedDiarization:
     """A Diarization Adapter that answers the same speaker timeline for any PCM."""
 

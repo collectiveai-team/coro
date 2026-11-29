@@ -11,6 +11,7 @@ import pytest
 from support.corpus import SPANISH_CORPUS_ROWS, synthetic_fleurs_rows, write_silent_wav
 from support.factories import make_app, make_wav
 from support.mounts import ROOT_MOUNT_ENTRY, FakeMounts, mountinfo_line
+from support.speech_segmenter import FixedSpeechSegmenter, serve_whole_input_speech_segmenter
 
 from coro import fsinfo
 from coro.bench import code_switch, spanish
@@ -119,6 +120,16 @@ def fake_mounts(monkeypatch, tmp_path):
         return mounts
 
     return _install
+
+
+@pytest.fixture
+def whole_input_speech_segmenter(monkeypatch) -> FixedSpeechSegmenter:
+    """Serve VAD Segmentation an in-memory Speech Segmenter that keeps each window whole.
+
+    For tests that build the ASR Adapter stack but are not about Speech
+    Segmentation, so they pass whichever slugs default to it.
+    """
+    return serve_whole_input_speech_segmenter(monkeypatch)
 
 
 @pytest.fixture

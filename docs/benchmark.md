@@ -417,6 +417,34 @@ setting selects.
 | `fp32-with-quantized-retry` | 4776 MiB | 6786 MiB | 92.6 s |
 | fp32, INT8 step on CUDA | 4734 MiB | 6960 MiB | 100.1 s |
 
+### VAD Segmentation per Model Slug
+
+The per-slug defaults of `CORO_ASR_VAD` (ADR 0026, #153) come
+from two telephone sets (8 kHz mu-law round trip), 30 s / 2 s ASR Windowing,
+on an RTX 3070 Laptop 8 GB:
+
+- FLEURS long-form: `es_419` test readings joined with 0.3–1.0 s gaps, 6 items
+  of about 600 s, 7243 reference words, Spanish.
+- AMI: 8 meeting clips of 600 s (`ES2002a_0_600` … `ES2005b_0_600`), 10319
+  reference words, English.
+
+Dropped words are reference words in deletion runs of 8 or more on the
+Normalized Metric Lane. Silero parameters: threshold 0.35, padding 300 ms,
+Speech Spans up to 28 s, merge gaps up to 2 s.
+
+| Model Slug | Set | WER off → on | Dropped words off → on | RTFx off → on |
+|---|---|---:|---:|---:|
+| `canary-1b-v2` | FLEURS | 0.109 → 0.067 | 318 → 0 | 18 → 27 |
+| `canary-1b-v2` | AMI | 0.275 → 0.278 | 450 → 484 | 26 → 15 |
+| `parakeet-tdt-0.6b-v3` | FLEURS | 0.201 → 0.081 | 513 → 58 | 133 → 88 |
+| `parakeet-tdt-0.6b-v3` | AMI | 0.199 → 0.199 | 439 → 539 | 132 → 84 |
+| `whisper-large-v3-turbo` | FLEURS | 0.071 → 0.060 | 73 → 8 | 31 → 21 |
+| `whisper-large-v3-turbo` | AMI | 0.262 → 0.273 | 481 → 469 | 25 → 27 |
+
+With onnx-asr's default Silero parameters (threshold 0.5, padding 30 ms),
+Silero left 19.9% of AMI reference speech outside its Speech Spans; the
+parameters above leave 2.8%. `whisper-large-v3` is not measured and stays off.
+
 ### Published-WER calibration
 
 `fleurs` and `mls` are calibration sets: their aggregate **normalized ORC-WER**

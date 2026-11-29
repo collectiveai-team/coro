@@ -33,10 +33,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, assert_never
 
 from coro.backends.asr.canary_ctc_alignment import CANARY_CTC_REVISION, CTC_INPUT_PADDING
+from coro.backends.asr.canary_decode_cap import CANARY_DECODE_CAP_REVISION
+from coro.backends.asr.canary_word_loops import CANARY_WORD_LOOP_RECOVERY_REVISION
 from coro.backends.asr.omnilingual_ctc_alignment import OMNILINGUAL_CTC_REVISION
 from coro.backends.asr.onnx_canary_split_retry import CANARY_DECODER_RETRY_REVISION
-from coro.cache.language_key import normalise_language
+from coro.backends.asr.silero_segmenter import SPEECH_SPAN_FILTER_REVISION
 from coro.settings.host import host_environment
+from coro.settings.vad_segmentation import VadSegmentationOptions
 from coro.settings.selection import (
     DEFAULT_CANARY_ALIGNMENT_MODEL,
     DEFAULT_OVERLAP_SECONDS,
@@ -59,12 +62,14 @@ costs one recomputation rather than a wrong answer.
 # leakage-warning table: the concurrency knobs there are honoured but cannot
 # change a prediction (determinism under concurrency was measured), so including
 # them would cost hit rate for no correctness gain.
+# VAD Segmentation has no entry here: _vad_segmentation_identity records
+# it while the VAD Segmentation ASR Adapter wraps the backend, so a disabled
+# configuration keeps the key it had before VAD Segmentation existed. The
+# deprecated asr_onnx_vad settings only feed asr_vad.
 PREDICTION_AFFECTING_SETTINGS: tuple[tuple[str, frozenset[str]], ...] = (
     ("asr_compute_type", frozenset({"faster-whisper"})),
     ("asr_quantization", frozenset({"onnx-asr", "onnx-parakeet-prompt", "onnx-canary-split"})),
     ("asr_decoder_quantization", frozenset({"onnx-canary-split"})),
-    ("asr_onnx_vad", frozenset({"onnx-asr"})),
-    ("asr_onnx_vad_threshold", frozenset({"onnx-asr"})),
 )
 
 _ONNX_PROVIDERS = frozenset({"onnx-asr", "onnx-genai", "onnx-parakeet-prompt", "onnx-canary-split"})
@@ -112,6 +117,8 @@ def runtime_identity(
     parts = [f"{name} {_module_version(name) or 'absent'}" for name in names]
     if provider == "onnx-canary-split":
         parts.extend(_alignment_identity(alignment_model))
+        parts.append(f"word-loop-recovery r{CANARY_WORD_LOOP_RECOVERY_REVISION}")
+        parts.append(f"decode-cap r{CANARY_DECODE_CAP_REVISION}")
     return ", ".join(parts) if parts else f"{provider} unknown"
 
 
@@ -229,6 +236,7 @@ def fingerprint_components(
     honours_prompt: bool,
     window_seconds: float = DEFAULT_WINDOW_SECONDS,
     overlap_seconds: float = DEFAULT_OVERLAP_SECONDS,
+    vad: VadSegmentationOptions | None = None,
 ) -> FingerprintComponents:
     """Return the fingerprint's inputs, for logging and for testing derivation.
 
@@ -237,6 +245,8 @@ def fingerprint_components(
         honours_prompt: Whether the ASR Backend Provider honours the prompt.
         window_seconds: ASR Windowing window length.
         overlap_seconds: ASR Windowing overlap length.
+        vad: The VAD Segmentation options the adapter runs with; ``None`` takes
+            the server's.
 
     Returns:
         Every input that contributes to the fingerprint.
@@ -261,6 +271,9 @@ def fingerprint_components(
                 if provider in honouring_providers
             ),
             *_cuda_decoder_step_identity(settings, device),
+            *_vad_segmentation_identity(
+                settings, vad or VadSegmentationOptions.from_settings(settings)
+            ),
         ),
     )
 
@@ -277,12 +290,35 @@ def _cuda_decoder_step_identity(
     return (("asr_cuda_decoder_step", step),)
 
 
+def _vad_segmentation_identity(
+    settings: ServerSettings, vad: VadSegmentationOptions
+) -> tuple[tuple[str, str | float], ...]:
+    """Identify the VAD Segmentation ASR Adapter; empty when it does not wrap the backend.
+
+    Every Silero parameter is recorded, so Speech Spans found with different
+    parameters never share a key.
+    """
+    if not vad.enabled:
+        return ()
+    parameters = settings.silero_parameters
+    return (
+        ("asr_vad", "enabled"),
+        ("asr_vad_threshold", vad.threshold),
+        ("asr_vad_speech_pad_ms", parameters.speech_pad_ms),
+        ("asr_vad_max_span_seconds", parameters.max_span_seconds),
+        ("asr_vad_merge_gap_seconds", parameters.merge_gap_seconds),
+        ("asr_speech_segmenter", f"silero onnx-asr {_module_version('onnx-asr')}"),
+        ("asr_speech_span_filter", f"r{SPEECH_SPAN_FILTER_REVISION}"),
+    )
+
+
 def asr_fingerprint(
     settings: ServerSettings,
     *,
     honours_prompt: bool,
     window_seconds: float = DEFAULT_WINDOW_SECONDS,
     overlap_seconds: float = DEFAULT_OVERLAP_SECONDS,
+    vad: VadSegmentationOptions | None = None,
 ) -> str:
     """Return the digest of everything outside a request that can change a prediction.
 
@@ -291,6 +327,8 @@ def asr_fingerprint(
         honours_prompt: Whether the ASR Backend Provider honours the prompt.
         window_seconds: ASR Windowing window length.
         overlap_seconds: ASR Windowing overlap length.
+        vad: The VAD Segmentation options the adapter runs with, which a
+            request can override; ``None`` takes the server's.
 
     Returns:
         A hex digest that changes whenever any contributing input changes.
@@ -301,51 +339,30 @@ def asr_fingerprint(
         honours_prompt=honours_prompt,
         window_seconds=window_seconds,
         overlap_seconds=overlap_seconds,
+        vad=vad,
     )
     payload = json.dumps(asdict(components), sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.blake2b(payload, digest_size=16).hexdigest()
 
 
-# MARK: Window Key
-def window_key(
-    pcm: bytes,
-    *,
-    fingerprint: str,
-    language: str | None,
-    prompt: str | None,
-    language_key: str | None = None,
+def window_cache_fingerprint(
+    settings: ServerSettings, *, honours_prompt: bool, vad: VadSegmentationOptions | None = None
 ) -> str:
-    """Return the cache key for one ASR Windowing window.
-
-    ``prompt`` is only meaningful for a backend that honours it; callers pass
-    ``None`` for one that does not, which gives independent per-window keys so a
-    missing window stays local instead of invalidating its neighbours.
+    """Return the fingerprint of the server's ASR Window Cache.
 
     Args:
-        pcm: Canonical PCM bytes of the window (s16le mono 16 kHz).
-        fingerprint: Digest from :func:`asr_fingerprint`.
-        language: Language value as supplied by the request surface.
-        prompt: Carried prompt, or ``None`` when the backend ignores it.
-        language_key: Pre-resolved key form of the language, for a backend
-            that reduces a locale to a base subtag and/or resolves an absent
-            language to its own fallback (see ``coro/cache/adapter.py``'s
-            ``CachingASRAdapter``, which derives this from the wrapped
-            backend's ``fallback_language`` when it has one). ``None`` (the
-            default) keeps today's plain :func:`normalise_language` form.
+        settings: Server Startup Selection.
+        honours_prompt: Whether the ASR Backend Provider honours the prompt.
+        vad: One request's VAD Segmentation options; ``None`` takes the server's.
 
     Returns:
-        A hex digest identifying this window under this configuration.
+        The digest :func:`asr_fingerprint` gives for the server's ASR Windowing.
 
     """
-    digest = hashlib.blake2b(digest_size=32)
-    digest.update(fingerprint.encode("utf-8"))
-    digest.update(b"\x00lang\x00")
-    digest.update(
-        (language_key if language_key is not None else normalise_language(language)).encode("utf-8")
+    return asr_fingerprint(
+        settings,
+        honours_prompt=honours_prompt,
+        window_seconds=settings.asr_window_seconds,
+        overlap_seconds=settings.asr_window_overlap_seconds,
+        vad=vad,
     )
-    digest.update(b"\x00prompt\x00")
-    if prompt is not None:
-        digest.update(prompt.encode("utf-8"))
-    digest.update(b"\x00pcm\x00")
-    digest.update(pcm)
-    return digest.hexdigest()

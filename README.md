@@ -749,11 +749,13 @@ flag (CLI flags take precedence). Source of truth: `coro/settings/server.py`.
 | `CORO_ASR_COMPUTE_TYPE` | `--asr-compute-type` | `default` | Faster-Whisper compute type (ignored by every other backend). |
 | `CORO_ASR_QUANTIZATION` | `--asr-quantization` | _(slug-derived; `static_qdq_v4_pct_excl` for the default `canary-1b-v2`)_ | Encoder quantization (e.g. `int8` for `onnx-asr`); ignored by `faster-whisper`. Explicit `fp32` turns a slug's own default back off. |
 | `CORO_ASR_DECODER_QUANTIZATION` | `--asr-decoder-quantization` | _(slug-derived; `dynamic_v1_quint8` for the default `canary-1b-v2`)_ | `onnx-canary-split` decoder quantization; ignored by every other backend. Explicit `fp32` turns it off independently of `CORO_ASR_QUANTIZATION`. |
-| `CORO_ASR_CUDA_DECODER_STEP` | `--asr-cuda-decoder-step` | `fp32-with-quantized-retry` | `onnx-canary-split` decoder step when it runs on CUDA; ignored on CPU. The default decodes with the fp32 step and decodes a window again with the `CORO_ASR_DECODER_QUANTIZATION` step on CPU when CTC alignment rejects it, it repeats a phrase, or 5 s of its speech has no aligned word. The fp32 step is faster on CUDA and needs more VRAM; `quantized` decodes with the INT8 step, as on CPU. Measurements: [docs/benchmark.md](docs/benchmark.md#canary-on-cuda-fp32-decoder-step-with-an-int8-retry). |
+| `CORO_ASR_CUDA_DECODER_STEP` | `--asr-cuda-decoder-step` | `fp32-with-quantized-retry` | `onnx-canary-split` decoder step when it runs on CUDA; ignored on CPU. The default decodes with the fp32 step and decodes a window again with the `CORO_ASR_DECODER_QUANTIZATION` step on CPU when CTC alignment rejects it, it repeats a phrase, or 5 s of its speech has no aligned word. The fp32 step is faster on CUDA and needs more VRAM; `quantized` decodes with the INT8 step, as on CPU. Measurements: [docs/benchmark.md](docs/benchmark.md#canary-decoder-step-on-cuda). |
 | `CORO_ASR_ALIGNMENT_MODEL` | `--asr-alignment-model` | `canary-nemo` | Canary word alignment: `canary-nemo` (6.36 GB download, 2.5 GB temporary disk at startup) or `omnilingual-ctc-int8` (365 MB download, CPU only). |
 | `CORO_ASR_FALLBACK_LANGUAGE` | `--asr-fallback-language` | `en` | Language used when a request gives none and detection (where available) never yields one. |
-| `CORO_ASR_ONNX_VAD` | `--asr-onnx-vad` | `disabled` | Silero VAD segmentation for `onnx-asr` (`enabled` \| `disabled`). |
-| `CORO_ASR_ONNX_VAD_THRESHOLD` | `--asr-onnx-vad-threshold` | _(unset)_ | Silero VAD speech-probability threshold; only when VAD enabled. |
+| `CORO_ASR_VAD` | `--asr-vad` | `auto` | VAD Segmentation (`auto` \| `enabled` \| `disabled`). `auto` follows the Model Slug: `enabled` for `canary-1b-v2` (the default slug), `parakeet-tdt-0.6b-v3` and `whisper-large-v3-turbo`; `disabled` for `whisper-large-v3` and a raw model id. It applies to every backend: Silero, on CPU, finds the Speech Spans of each ASR Windowing window, and the ASR model decodes them. Silero uses threshold 0.35, padding 300 ms and Speech Spans of up to 28 s, and merges Speech Spans separated by up to 2 s; a raw model id with `enabled` uses the same parameters. `onnx-asr` and `onnx-canary-split` decode up to 8 Speech Spans per call, one admission per call; the other backends decode one Speech Span per call. It lowers Transcription Throughput; set `CORO_ASR_VAD=disabled` to turn it off. A request can override it with `coro_vad`. When enabled, the ASR Window Cache keys change. See ADR 0026 and [docs/benchmark.md](docs/benchmark.md#vad-segmentation-per-model-slug). |
+| `CORO_ASR_VAD_THRESHOLD` | `--asr-vad-threshold` | _(slug)_ | Silero speech probability threshold for VAD Segmentation. When unset, the Model Slug's threshold applies: 0.35 for every slug and for a raw model id. When set, it replaces only the threshold; the padding, the maximum Speech Span and the merge gap stay. A request can override it with `coro_vad_threshold`. |
+| `CORO_ASR_ONNX_VAD` | `--asr-onnx-vad` | _(unset)_ | Deprecated: use `CORO_ASR_VAD`. On `onnx-asr`, when set and `CORO_ASR_VAD` is not, it sets that setting and logs a deprecation warning; when both are set, `CORO_ASR_VAD` wins. Other backends ignore it and log a warning. |
+| `CORO_ASR_ONNX_VAD_THRESHOLD` | `--asr-onnx-vad-threshold` | _(unset)_ | Deprecated: use `CORO_ASR_VAD_THRESHOLD`. Same rules as `CORO_ASR_ONNX_VAD`. |
 | `CORO_ASR_WINDOW_SECONDS` | `--asr-window-seconds` | `30.0` | ASR Windowing window length in seconds. A request can override it with `coro_window_seconds`. |
 | `CORO_ASR_WINDOW_OVERLAP_SECONDS` | `--asr-window-overlap-seconds` | `2.0` | Overlap between consecutive windows in seconds; must be shorter than the window. A request can override it with `coro_overlap_seconds`. |
 | `CORO_ASR_MAX_CONCURRENCY` | `--asr-max-concurrency` | `0` _(auto)_ | Max ASR inference calls running at once; `0` auto-sizes from the cores the process may use: its CPU affinity, capped by a container CPU limit. Ignored by `onnx-genai`, which always serialises. |
@@ -1176,15 +1178,17 @@ cannot.
 ### Coro extension parameters
 
 `POST /v1/listen` and `WebSocket /v1/listen` (query parameters) and
-`POST /v1/audio/transcriptions` (form fields) accept two extra parameters that
-set the ASR Windowing geometry for one request or connection. Vendor clients never send them, so the vendor contracts are
-unchanged. When left out, `CORO_ASR_WINDOW_SECONDS` and
-`CORO_ASR_WINDOW_OVERLAP_SECONDS` apply.
+`POST /v1/audio/transcriptions` (form fields) accept extra parameters that
+set the ASR Windowing geometry and VAD Segmentation for one request or connection. Vendor clients never send them, so the vendor contracts are
+unchanged. When left out, `CORO_ASR_WINDOW_SECONDS`,
+`CORO_ASR_WINDOW_OVERLAP_SECONDS`, `CORO_ASR_VAD` and `CORO_ASR_VAD_THRESHOLD` apply.
 
 | parameter | meaning |
 |---|---|
 | `coro_window_seconds` | Window length in seconds; greater than 0. |
 | `coro_overlap_seconds` | Overlap between windows in seconds; 0 or greater, shorter than the window. |
+| `coro_vad` | VAD Segmentation: `enabled` or `disabled`. On a server with it disabled, the first request with `enabled` loads Silero. |
+| `coro_vad_threshold` | Silero speech probability threshold; between 0 and 1 exclusive. No effect when VAD Segmentation does not run. The other Silero parameters stay the Model Slug's. |
 
 An invalid value returns a `400` in the endpoint's own error shape; on the
 WebSocket it closes the connection with an `Error` frame before any audio is
@@ -1204,7 +1208,10 @@ client.audio.transcriptions.create(
 ```
 
 The ASR window cache keys each entry on the window's audio, so windows cut with
-an override are cached apart from windows cut with the server defaults.
+an override are cached apart from windows cut with the server defaults. A
+request whose `coro_vad` or `coro_vad_threshold` differs from the server's
+VAD Segmentation is cached under its own ASR Fingerprint; a request that matches
+the server's uses the server's keys.
 
 Also not implemented:
 

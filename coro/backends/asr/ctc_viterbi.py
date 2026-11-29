@@ -13,6 +13,10 @@ if TYPE_CHECKING:
     import numpy.typing as npt
 
 
+class CtcFrameBudgetError(ValueError):
+    """A target needs more CTC frames than the audio has, so no alignment exists."""
+
+
 def ctc_frames_needed(labels: Sequence[int]) -> int:
     """Return the fewest frames a CTC path through ``labels`` can take.
 
@@ -27,12 +31,12 @@ def check_ctc_frame_budget(labels: Sequence[int], frames: int) -> None:
     """Reject a target that no CTC path over ``frames`` emission frames can spell.
 
     Raises:
-        ValueError: The target needs more frames than ``frames``.
+        CtcFrameBudgetError: The target needs more frames than ``frames``.
 
     """
     needed = ctc_frames_needed(labels)
     if needed > frames:
-        raise ValueError(
+        raise CtcFrameBudgetError(
             f"CTC alignment needs {needed} frames for {len(labels)} target tokens, "
             f"but the audio has {frames}"
         )

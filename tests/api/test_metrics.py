@@ -14,11 +14,13 @@ from prometheus_client.parser import text_string_to_metric_families
 
 from coro.app import create_app
 from coro.backends.asr.concurrency import AdmissionController, AsrCapacityError
+from coro.backends.asr.vad_segmentation import VadSegmentationASRAdapter
 from coro.cache.adapter import CachingASRAdapter
 from coro.cache.store import ASRCacheStore
 from coro.runtime import RuntimeState
 from coro.settings import ServerSettings
 from support.adapters import RecordingASR
+from support.speech_segmenter import FixedSpeechSegmenter
 
 PCM = b"\x00\x00" * 1600
 OPENMETRICS = "application/openmetrics-text; version=1.0.0"
@@ -122,6 +124,22 @@ async def test_admission_is_read_beneath_the_asr_window_cache(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_admission_is_read_beneath_vad_segmentation_and_the_cache(tmp_path):
+    inner = AdmittedASR(AdmissionController(max_concurrency=2, max_queue_depth=4))
+    segmented = VadSegmentationASRAdapter(
+        inner, speech_segmenter=FixedSpeechSegmenter([(0, 400), (800, 1200)])
+    )
+    with ASRCacheStore(str(tmp_path / "cache"), max_bytes=0, ttl_seconds=0.0) as store:
+        cached = CachingASRAdapter(segmented, store=store, fingerprint="fp", honours_prompt=False)
+        await cached.transcribe_pcm(PCM)
+        response = await _scrape(RuntimeState(asr_adapter=cached, warmup_ready=True))
+
+    samples = _samples(response.text)
+    assert samples["coro_asr_inference_permits"] == 2
+    assert samples["coro_asr_inferences_admitted_total"] == 2
+
+
+@pytest.mark.asyncio
 async def test_build_info_carries_the_startup_selection_verbatim():
     runtime = RuntimeState(asr_adapter=None, asr_model='odd"model\\name')
 
@@ -203,7 +221,71 @@ async def test_alignment_fallbacks_are_counted_beneath_the_asr_window_cache(tmp_
 
 
 @pytest.mark.asyncio
+async def test_alignment_fallbacks_are_counted_beneath_vad_segmentation():
+    segmented = VadSegmentationASRAdapter(
+        FallingBackASR(), speech_segmenter=FixedSpeechSegmenter([(0, 400), (800, 1200)])
+    )
+    await segmented.transcribe_pcm(PCM)
+
+    response = await _scrape(RuntimeState(asr_adapter=segmented))
+
+    assert _samples(response.text)["coro_asr_alignment_fallbacks_total"] == 2
+
+
+@pytest.mark.asyncio
 async def test_adapters_without_ctc_alignment_publish_no_fallback_counter():
     response = await _scrape(RuntimeState(asr_adapter=RecordingASR(), warmup_ready=True))
 
     assert "coro_asr_alignment_fallbacks_total" not in _samples(response.text)
+    assert "coro_asr_word_loop_recoveries_total" not in _samples(response.text)
+    assert "coro_asr_decode_cap_hits_total" not in _samples(response.text)
+
+
+class LoopRecoveringASR(RecordingASR):
+    """An in-memory ASR Adapter that counts each window as a word loop recovery."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.word_loop_recoveries_total = 0
+
+    async def transcribe_pcm(self, pcm, *, language=None, prompt=None):
+        """Answer as RecordingASR and count one word loop recovery."""
+        self.word_loop_recoveries_total += 1
+        return await super().transcribe_pcm(pcm, language=language, prompt=prompt)
+
+
+@pytest.mark.asyncio
+async def test_word_loop_recoveries_are_counted_beneath_vad_segmentation():
+    segmented = VadSegmentationASRAdapter(
+        LoopRecoveringASR(), speech_segmenter=FixedSpeechSegmenter([(0, 400), (800, 1200)])
+    )
+    await segmented.transcribe_pcm(PCM)
+
+    response = await _scrape(RuntimeState(asr_adapter=segmented))
+
+    assert _samples(response.text)["coro_asr_word_loop_recoveries_total"] == 2
+
+
+class CapHittingASR(RecordingASR):
+    """An in-memory ASR Adapter that counts each window as a decode cap hit."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.decode_cap_hits_total = 0
+
+    async def transcribe_pcm(self, pcm, *, language=None, prompt=None):
+        """Answer as RecordingASR and count one decode cap hit."""
+        self.decode_cap_hits_total += 1
+        return await super().transcribe_pcm(pcm, language=language, prompt=prompt)
+
+
+@pytest.mark.asyncio
+async def test_decode_cap_hits_are_counted_beneath_vad_segmentation():
+    segmented = VadSegmentationASRAdapter(
+        CapHittingASR(), speech_segmenter=FixedSpeechSegmenter([(0, 400), (800, 1200)])
+    )
+    await segmented.transcribe_pcm(PCM)
+
+    response = await _scrape(RuntimeState(asr_adapter=segmented))
+
+    assert _samples(response.text)["coro_asr_decode_cap_hits_total"] == 2

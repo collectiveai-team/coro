@@ -28,10 +28,10 @@ WHISPER = {"backend_asr": "faster-whisper", "model_asr": "tiny", "asr_fallback_l
 
 
 @pytest.fixture
-def served_asr(monkeypatch) -> RecordingASR:
+def served_asr(monkeypatch, whole_input_speech_segmenter) -> RecordingASR:
     """Serve the ASR Backend Adapter Factory an in-memory adapter."""
     adapter = RecordingASR()
-    monkeypatch.setattr(asr_factory, "build_asr_adapter", lambda settings: adapter)
+    monkeypatch.setattr(asr_factory, "build_asr_adapter", lambda settings, **options: adapter)
     return adapter
 
 

@@ -41,6 +41,14 @@ from coro.api.deepgram.live_socket import (
     spill_dir,
 )
 from coro.api.deepgram.schemas import DeepgramWord
+from coro.api.request_override import InvalidRequestOverride
+from coro.api.vad_overrides import (
+    VAD_PARAM,
+    VAD_THRESHOLD_PARAM,
+    InvalidVadOverride,
+    VadOverrides,
+    adapter_for_request,
+)
 from coro.api.window_overrides import (
     OVERLAP_SECONDS_PARAM,
     WINDOW_SECONDS_PARAM,
@@ -98,14 +106,16 @@ def _int_param(websocket: WebSocket, name: str) -> int | None:
         raise UnsupportedAudioFormat(f"{name} must be an integer, got {raw!r}") from exc
 
 
-def _float_param(websocket: WebSocket, name: str) -> float | None:
+def _float_param(
+    websocket: WebSocket, name: str, error: type[InvalidRequestOverride] = InvalidWindowOverride
+) -> float | None:
     raw = websocket.query_params.get(name)
     if raw is None or raw == "":
         return None
     try:
         return float(raw)
     except ValueError as exc:
-        raise InvalidWindowOverride(f"{name} must be a number, got {raw!r}.", param=name) from exc
+        raise error(f"{name} must be a number, got {raw!r}.", param=name) from exc
 
 
 def _requested_windowing(websocket: WebSocket) -> ASRWindowing:
@@ -116,6 +126,15 @@ def _requested_windowing(websocket: WebSocket) -> ASRWindowing:
         overlap_seconds=_float_param(websocket, OVERLAP_SECONDS_PARAM),
     )
     return windowing_for_request(build_windowing(settings), overrides)
+
+
+def _requested_asr(websocket: WebSocket, runtime: RuntimeState, asr: ASRAdapter) -> ASRAdapter:
+    """Return the ASR Adapter that serves the connection, with its VAD overrides applied."""
+    overrides = VadOverrides(
+        vad=websocket.query_params.get(VAD_PARAM) or None,
+        threshold=_float_param(websocket, VAD_THRESHOLD_PARAM, InvalidVadOverride),
+    )
+    return adapter_for_request(asr, getattr(runtime, "vad_request_stack", None), overrides)
 
 
 def _flag(websocket: WebSocket, name: str) -> bool:
@@ -178,9 +197,10 @@ async def _negotiate(websocket: WebSocket, request_id: str) -> _Negotiated | Non
         return None
     try:
         windowing = _requested_windowing(websocket)
-    except InvalidWindowOverride as exc:
-        logger.info("listen_ws[%s] rejected window override: %s", request_id, exc.message)
-        await reject(websocket, description="Invalid window override", message=exc.message)
+        asr = _requested_asr(websocket, runtime, asr)
+    except InvalidRequestOverride as exc:
+        logger.info("listen_ws[%s] rejected request override: %s", request_id, exc.message)
+        await reject(websocket, description=exc.description, message=exc.message)
         return None
     try:
         sample_rate = _int_param(websocket, "sample_rate")

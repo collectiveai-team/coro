@@ -44,6 +44,10 @@ class FullMemoryPipeline:
         """Return a pipeline over the same adapters that transcribes with ``windowing``."""
         return FullMemoryPipeline(asr=self._asr, diarization=self._diarization, windowing=windowing)
 
+    def with_asr(self, asr: ASRAdapter) -> FullMemoryPipeline:
+        """Return a pipeline that transcribes with ``asr`` and keeps everything else."""
+        return FullMemoryPipeline(asr=asr, diarization=self._diarization, windowing=self._windowing)
+
     def without_diarization(self) -> FullMemoryPipeline:
         """Return a pipeline over the same ASR Adapter that skips diarization."""
         return FullMemoryPipeline(asr=self._asr, diarization=None, windowing=self._windowing)

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from coro.backends.asr.vad_request_stack import VadRequestStack
     from coro.core.protocols import (
         ASRAdapter,
         DiarizationAdapter,
@@ -38,6 +39,7 @@ class RuntimeState:
     diarization_provider: str = "none"
     diarization_model: str | None = None
     asr_adapter: ASRAdapter | None = None
+    vad_request_stack: VadRequestStack | None = None
     diarization_adapter: DiarizationAdapter | None = None
     streaming_diarizer_factory: StreamingDiarizerFactory | None = None
     diarization_latency: str | None = None

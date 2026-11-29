@@ -13,13 +13,15 @@ from __future__ import annotations
 
 import pytest
 
+from coro.backends.asr.canary_decode_cap import CANARY_DECODE_CAP_REVISION
+from coro.backends.asr.canary_word_loops import CANARY_WORD_LOOP_RECOVERY_REVISION
 from coro.cache.fingerprint import (
     CACHE_FORMAT_VERSION,
     asr_fingerprint,
     fingerprint_components,
     runtime_identity,
-    window_key,
 )
+from coro.cache.key import window_key
 from coro.cache.language_key import normalise_language
 from coro.settings import ServerSettings
 
@@ -48,7 +50,7 @@ def _fingerprint(**overrides) -> str:
 def test_the_same_configuration_fingerprints_the_same():
     # The CPU runtime version is part of the key: 1.31.1 must not reuse
     # predictions cached under 1.31.0.
-    assert _fingerprint() == "238776b10eba3de03a70c0efed18a50f"
+    assert _fingerprint() == "16858ed9612ecb00d4c297009901bdf4"
 
 
 @pytest.mark.parametrize(
@@ -90,10 +92,18 @@ def test_decoder_quantization_is_a_no_op_for_a_provider_that_ignores_it():
     ) == _fingerprint(backend_asr="onnx-asr")
 
 
-def test_vad_configuration_changes_the_fingerprint():
-    baseline = _fingerprint(backend_asr="onnx-asr")
-    assert _fingerprint(backend_asr="onnx-asr", asr_onnx_vad="enabled") != baseline
-    assert _fingerprint(backend_asr="onnx-asr", asr_onnx_vad_threshold=0.7) != baseline
+def test_the_onnx_vad_alias_changes_the_fingerprint_through_vad_segmentation():
+    enabled = _fingerprint(backend_asr="onnx-asr", asr_onnx_vad="enabled")
+    assert enabled != _fingerprint(backend_asr="onnx-asr")
+    assert (
+        _fingerprint(backend_asr="onnx-asr", asr_onnx_vad="enabled", asr_onnx_vad_threshold=0.7)
+        != enabled
+    )
+
+
+def test_an_onnx_vad_alias_without_effect_does_not_change_the_fingerprint():
+    """The aliases only feed asr_vad; a disabled one is not recorded."""
+    assert _fingerprint(asr_onnx_vad="disabled", asr_onnx_vad_threshold=0.7) == _fingerprint()
 
 
 def test_a_setting_the_provider_ignores_does_not_change_the_fingerprint():
@@ -108,6 +118,17 @@ def test_only_canary_fingerprints_include_the_ctc_model_and_its_runtime():
     assert "canary-ctc " in canary
     assert runtime_identity("nemo") in canary
     assert "canary-ctc " not in runtime_identity("onnx-asr")
+
+
+@pytest.mark.parametrize(
+    ("backend", "has_rules"),
+    [("onnx-canary-split", True), ("onnx-asr", False), ("faster-whisper", False)],
+)
+def test_only_canary_fingerprints_include_the_word_loop_and_decode_cap_rules(backend, has_rules):
+    identity = runtime_identity(backend)
+
+    assert (f"word-loop-recovery r{CANARY_WORD_LOOP_RECOVERY_REVISION}" in identity) == has_rules
+    assert (f"decode-cap r{CANARY_DECODE_CAP_REVISION}" in identity) == has_rules
 
 
 @pytest.mark.parametrize(
@@ -231,3 +252,10 @@ def test_cuda_decoder_step_changes_the_canary_fingerprint_on_cuda():
 def test_cuda_decoder_step_is_a_no_op_on_cpu():
     canary = {"backend_asr": "onnx-canary-split", "asr_device": "cpu"}
     assert _fingerprint(**canary, asr_cuda_decoder_step="quantized") == _fingerprint(**canary)
+
+
+def test_vad_segmentation_disabled_records_no_key_of_its_own():
+    components = fingerprint_components(_settings(), honours_prompt=False)
+    names = [name for name, _ in components.provider_settings]
+
+    assert names == ["asr_quantization"]

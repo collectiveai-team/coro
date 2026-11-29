@@ -29,10 +29,16 @@ from coro.api.openai.formats import ResponseFormat
 from coro.api.openai.render import render_for_format
 from coro.api.openai.sse import streaming_response
 from coro.api.rate_limit import RateLimited, admit_request, admit_upload
+from coro.api.request_override import InvalidRequestOverride
+from coro.api.vad_overrides import (
+    VAD_DOC,
+    VAD_THRESHOLD_DOC,
+    VadOverrides,
+    pipeline_for_vad_request,
+)
 from coro.api.window_overrides import (
     OVERLAP_SECONDS_DOC,
     WINDOW_SECONDS_DOC,
-    InvalidWindowOverride,
     WindowOverrides,
     pipeline_for_request,
 )
@@ -95,12 +101,17 @@ def _rate_limit_error(limited: RateLimited) -> TranscriptionCapacityError:
 
 
 def _pipeline_for_request(
-    pipeline: TranscriptionPipeline, overrides: WindowOverrides
+    request: Request,
+    pipeline: TranscriptionPipeline,
+    window: WindowOverrides,
+    vad: VadOverrides,
 ) -> TranscriptionPipeline:
-    """Apply the request's window overrides, mapping a bad value to a 400."""
+    """Apply the request's window and VAD overrides, mapping a bad value to a 400."""
+    stack = getattr(request.app.state.runtime, "vad_request_stack", None)
     try:
-        return pipeline_for_request(pipeline, overrides)
-    except InvalidWindowOverride as exc:
+        pipeline = pipeline_for_vad_request(pipeline, stack, vad)
+        return pipeline_for_request(pipeline, window)
+    except InvalidRequestOverride as exc:
         raise TranscriptionValidationError(exc.message, param=exc.param) from exc
 
 
@@ -200,6 +211,8 @@ async def create_transcription(
     ),
     coro_window_seconds: float | None = Form(default=None, description=WINDOW_SECONDS_DOC),
     coro_overlap_seconds: float | None = Form(default=None, description=OVERLAP_SECONDS_DOC),
+    coro_vad: str | None = Form(default=None, description=VAD_DOC),
+    coro_vad_threshold: float | None = Form(default=None, description=VAD_THRESHOLD_DOC),
     pipeline: TranscriptionPipeline = Depends(get_pipeline),
 ) -> Response:
     """Accept audio and return an OpenAI-shaped response.
@@ -230,7 +243,10 @@ async def create_transcription(
     language = _validate_language(language)
     prompt_value = _normalize_optional(prompt)
     pipeline = _pipeline_for_request(
-        pipeline, WindowOverrides(coro_window_seconds, coro_overlap_seconds)
+        request,
+        pipeline,
+        WindowOverrides(coro_window_seconds, coro_overlap_seconds),
+        VadOverrides(coro_vad, coro_vad_threshold),
     )
     # The SSE done frame carries the full result, speakers included.
     pipeline = pipeline_for_speakers(

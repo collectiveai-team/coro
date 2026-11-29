@@ -14,6 +14,7 @@ from coro.settings.selection import (
     DEFAULT_MODEL_SLUG,
     FP32_QUANTIZATION_SENTINEL,
     MODEL_SLUGS,
+    TUNED_SILERO_PARAMETERS,
     ASRBackendProvider,
     ASRDevice,
     CanaryAlignmentModel,
@@ -21,15 +22,16 @@ from coro.settings.selection import (
     DiarizationBackendProvider,
     DiarizationDevice,
     DiarizationLatencyTier,
-    OnnxVadSelector,
     PipelineSelector,
+    SileroParameters,
 )
 from coro.settings.cache import ASRCacheSettings
+from coro.settings.vad_segmentation import VadSegmentationSettings, resolve_vad_segmentation
 from coro.settings.windowing import ASRWindowSettings
 
 
 # MARK: Server Settings
-class ServerSettings(ASRWindowSettings, ASRCacheSettings):
+class ServerSettings(ASRWindowSettings, ASRCacheSettings, VadSegmentationSettings):
     """Runtime-injectable settings for the coro package."""
 
     model_config = SettingsConfigDict(
@@ -120,17 +122,6 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
         "detection will take precedence over this fallback where available, and "
         "only consult it when detection never yields a language. Server Warmup "
         "also passes it explicitly.",
-    )
-    asr_onnx_vad: OnnxVadSelector = Field(
-        default="disabled",
-        description="Enable Silero VAD speech segmentation for the onnx-asr backend "
-        "(via onnx_asr.load_vad('silero')). Ignored by the faster-whisper and "
-        "onnx-genai backends.",
-    )
-    asr_onnx_vad_threshold: float | None = Field(
-        default=None,
-        description="Optional Silero VAD speech probability threshold for the onnx-asr "
-        "backend; only used when asr_onnx_vad is 'enabled'. None uses onnx-asr's default.",
     )
     backend_diarization: DiarizationBackendProvider = Field(
         default="none",
@@ -242,11 +233,12 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
     # slug-filled value to the operator. Never read before that validator
     # has run (every successful construction runs it).
     _explicit_fields: frozenset[str] = PrivateAttr(default=frozenset())
+    _silero_parameters: SileroParameters = PrivateAttr(default=TUNED_SILERO_PARAMETERS)
 
     # Derived Defaults ------------------------------------------------------
     @model_validator(mode="after")
     def resolve_model_slug(self) -> ServerSettings:
-        """Resolve model_asr's slug into backend_asr, model_asr and quantization.
+        """Resolve model_asr's slug into backend, model, quantization and VAD Segmentation.
 
         Precedence: an operator-set value always wins over the slug's own
         default; the slug only fills fields the operator left unset. A
@@ -287,7 +279,26 @@ class ServerSettings(ASRWindowSettings, ASRCacheSettings):
             self.asr_quantization = None
         if self.asr_decoder_quantization == FP32_QUANTIZATION_SENTINEL:
             self.asr_decoder_quantization = None
+
+        resolution = resolve_vad_segmentation(
+            requested=self.asr_vad,
+            threshold=self.asr_vad_threshold,
+            slug_default=slug["asr_vad"] if slug is not None else None,
+            slug_parameters=slug["silero_parameters"] if slug is not None else None,
+            backend_asr=self.backend_asr,
+            asr_onnx_vad=self.asr_onnx_vad,
+            asr_onnx_vad_threshold=self.asr_onnx_vad_threshold,
+            explicit_fields=self._explicit_fields,
+        )
+        self.asr_vad = resolution.vad_segmentation
+        self.asr_vad_threshold = resolution.vad_segmentation_threshold
+        self._silero_parameters = resolution.silero_parameters
         return self
+
+    @property
+    def silero_parameters(self) -> SileroParameters:
+        """The Silero parameters of VAD Segmentation, from the slug and the threshold."""
+        return self._silero_parameters
 
     @model_validator(mode="after")
     def default_enabled_diarization_model(self) -> ServerSettings:

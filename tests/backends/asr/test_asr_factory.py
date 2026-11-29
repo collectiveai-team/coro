@@ -20,6 +20,7 @@ from coro.backends.asr.factory import (
 )
 from coro.settings import ServerSettings
 from support.fake_backend_builders import ConfiguredASR, load_configured_asr_builder
+from support.speech_segmenter import FixedSpeechSegmenter
 
 
 def _build(settings: ServerSettings) -> ConfiguredASR:
@@ -70,13 +71,19 @@ def test_dispatches_to_faster_whisper():
 
 
 def test_dispatches_to_onnx_asr():
-    """The onnx-asr provider routes to its builder with VAD options."""
-    settings = ServerSettings(backend_asr="onnx-asr", model_asr="m", asr_onnx_vad="enabled")
+    """The onnx-asr provider routes to its builder without any VAD option."""
+    settings = ServerSettings(backend_asr="onnx-asr", model_asr="m", asr_quantization="int8")
 
-    adapter = _build(settings)
-
-    assert adapter.provider == "onnx-asr"
-    assert adapter.options["vad_enabled"] is True
+    assert _build(settings) == ConfiguredASR(
+        provider="onnx-asr",
+        model="m",
+        options={
+            "device": settings.asr_device,
+            "quantization": "int8",
+            "max_concurrency": settings.asr_max_concurrency,
+            "max_queue_depth": settings.asr_max_queue_depth,
+        },
+    )
 
 
 def test_dispatches_to_onnx_parakeet_prompt():
@@ -278,3 +285,55 @@ def test_build_emits_the_ignored_setting_warning(caplog):
         _build(settings)
 
     assert "CORO_ASR_COMPUTE_TYPE" in caplog.text
+
+
+# MARK: VAD Segmentation (ADR 0026)
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"model_asr": "parakeet-tdt-0.6b-v3"},
+        {"backend_asr": "onnx-asr", "model_asr": "m", "asr_onnx_vad": "enabled"},
+    ],
+)
+def test_onnx_asr_with_vad_segmentation_gets_no_vad_option(overrides):
+    settings = ServerSettings(_env_file=None, **overrides)
+
+    options = _build(settings).options
+
+    assert settings.asr_vad == "enabled"
+    assert set(options) == {"device", "quantization", "max_concurrency", "max_queue_depth"}
+
+
+def test_the_canary_builder_gets_the_speech_segmenter_it_is_given():
+    segmenter = FixedSpeechSegmenter([])
+    settings = ServerSettings(_env_file=None, model_asr="canary-1b-v2")
+
+    adapter = build_asr_adapter(
+        settings, load_builder=load_configured_asr_builder, speech_segmenter=segmenter
+    )
+
+    assert isinstance(adapter, ConfiguredASR)
+    assert adapter.options["speech_segmenter"] is segmenter
+
+
+# MARK: Batch decoding (#153, issue 05)
+def test_the_batch_provider_table_matches_the_adapter_classes():
+    from coro.backends.asr.factory import PROVIDER_DECODES_BATCH
+    from coro.backends.asr.faster_whisper import FasterWhisperASRAdapter
+    from coro.backends.asr.nemo import NemoASRAdapter
+    from coro.backends.asr.onnx_asr import OnnxAsrASRAdapter
+    from coro.backends.asr.onnx_canary_split import OnnxCanarySplitASRAdapter
+    from coro.backends.asr.onnx_genai import OnnxGenaiASRAdapter
+    from coro.backends.asr.onnx_parakeet_prompt import OnnxParakeetPromptASRAdapter
+
+    providers = {
+        "onnx-asr": OnnxAsrASRAdapter,
+        "onnx-genai": OnnxGenaiASRAdapter,
+        "nemo": NemoASRAdapter,
+        "onnx-parakeet-prompt": OnnxParakeetPromptASRAdapter,
+        "onnx-canary-split": OnnxCanarySplitASRAdapter,
+        "faster-whisper": FasterWhisperASRAdapter,
+    }
+
+    implemented = {name for name, cls in providers.items() if hasattr(cls, "transcribe_pcm_batch")}
+    assert implemented == PROVIDER_DECODES_BATCH

@@ -16,10 +16,11 @@ and synthesises each word's ``end`` from the next word's start time.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 import numpy as np
 
+from coro.audio import BYTES_PER_SAMPLE
 from coro.backends.asr.concurrency import AdmissionController, build_admission_controller
 from coro.backends.asr.onnx_session import build_asr_session_options, providers_for_device
 from coro.backends.asr.subword_tokens import (
@@ -31,7 +32,8 @@ from coro.core.logger import get_logger
 from coro.core.models import TranscriptToken
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Sequence
+    from pathlib import Path
 
     import numpy.typing as npt
 
@@ -46,19 +48,21 @@ _DEFAULT_QUEUE_DEPTH = 32
 class TimestampedRecognizer(Protocol):
     """The slice of an onnx-asr ``.with_timestamps()`` adapter this backend calls.
 
-    ``recognize`` returns one ``TimestampedResult``, or an iterator of
-    per-speech-segment results when the adapter wraps a VAD.
+    Given a list of waveforms, ``recognize`` pads them into one batch, decodes
+    it with one ``recognize_batch`` call and returns one ``TimestampedResult``
+    per waveform, in order. A single waveform goes through the same path as a
+    list of one.
     """
 
     def recognize(
         self,
-        waveform: npt.NDArray[np.float32],
+        waveform: list[str | Path | npt.NDArray[np.float32]],
         /,
         *,
         sample_rate: Literal[16000],
         language: str | None = ...,
-    ) -> object:
-        """Recognize one waveform."""
+    ) -> Sequence[object]:
+        """Recognize a list of waveforms."""
         ...
 
 
@@ -97,33 +101,15 @@ def convert_onnx_asr_result(
     return words_from_text(text, offset_seconds, span_end)
 
 
-def convert_onnx_asr_segments(segments: Iterable[object]) -> list[TranscriptToken]:
-    """Convert VAD-segmented onnx-asr results into absolute-timed TranscriptTokens.
-
-    With VAD enabled, ``recognize`` yields one TimestampedSegmentResult per speech
-    segment whose token timestamps are *relative to the segment start*. Each
-    segment's ``start`` is the absolute offset, so tokens are re-based by it.
-    """
-    tokens: list[TranscriptToken] = []
-    for seg in segments:
-        offset = float(getattr(seg, "start", 0.0) or 0.0)
-        seg_end = getattr(seg, "end", None)
-        span_end = float(seg_end) if seg_end is not None else None
-        tokens.extend(convert_onnx_asr_result(seg, offset_seconds=offset, span_end=span_end))
-    return tokens
-
-
 class OnnxAsrASRAdapter:
     """ASRAdapter that wraps an onnx-asr timestamped model.
 
     Adapter Concurrency Policy: **concurrent**. This adapter holds no lock.
     ``onnxruntime.InferenceSession.run`` is documented thread-safe, and every
     piece of onnx-asr state this adapter touches — the encoder/decoder sessions,
-    the resampler's per-rate sessions, the vocabulary maps and the Silero VAD
-    session — is built during ``load_model``/``load_vad`` and only read
-    afterwards (Silero's LSTM state is a call-local variable, not instance
-    state). Serialising here would therefore buy nothing and would cap
-    throughput at one request.
+    the resampler's per-rate sessions and the vocabulary maps — is built during
+    ``load_model`` and only read afterwards. Serialising here would therefore
+    buy nothing and would cap throughput at one request.
 
     Load is bounded instead by an :class:`AdmissionController`, so total backend
     thread demand stays near the core count and overload is rejected with a
@@ -143,11 +129,9 @@ class OnnxAsrASRAdapter:
         self,
         model: TimestampedRecognizer,
         *,
-        vad_enabled: bool = False,
         admission: AdmissionController | None = None,
     ) -> None:
         self._model = model
-        self._vad_enabled = vad_enabled
         self._admission = admission or build_admission_controller(
             max_concurrency=0, max_queue_depth=_DEFAULT_QUEUE_DEPTH
         )
@@ -175,23 +159,49 @@ class OnnxAsrASRAdapter:
             AsrCapacityError: If the admission queue is full.
 
         """
-        audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
-
-        def _recognize() -> object:
-            if language:
-                return self._model.recognize(audio, sample_rate=_SAMPLE_RATE, language=language)
-            return self._model.recognize(audio, sample_rate=_SAMPLE_RATE)
-
         async with self._admission.admit():
-            result = await asyncio.to_thread(_recognize)
-        if self._vad_enabled:
-            # VAD adapter yields an iterator of per-speech-segment results.
-            segments = cast("Iterable[object]", result)  # noqa: BTTOOL004 -- a VAD-wrapped onnx-asr adapter returns an iterator of segment results
-            return convert_onnx_asr_segments(segments)
-        # Non-VAD: a single result spanning the whole clip; pass its duration so the
-        # text-only (Whisper) fallback can spread word timings across it.
-        duration = len(audio) / _SAMPLE_RATE
-        return convert_onnx_asr_result(result, span_end=duration)
+            (tokens,) = await asyncio.to_thread(self._transcribe_clips, [pcm], language)
+        return tokens
+
+    async def transcribe_pcm_batch(
+        self,
+        pcms: Sequence[bytes],
+        *,
+        language: str | None = None,
+        prompt: str | None = None,
+    ) -> list[list[TranscriptToken]]:
+        """Transcribe several clips with one ``recognize`` call and one admission.
+
+        Each clip's tokens are relative to that clip's start. ``prompt`` is
+        ignored, as in :meth:`transcribe_pcm`.
+
+        Raises:
+            AsrCapacityError: If the admission queue is full.
+
+        """
+        if not pcms:
+            return []
+        async with self._admission.admit():
+            return await asyncio.to_thread(self._transcribe_clips, pcms, language)
+
+    def _transcribe_clips(
+        self, pcms: Sequence[bytes], language: str | None
+    ) -> list[list[TranscriptToken]]:
+        """Decode the clips with one ``recognize`` call and convert each result.
+
+        The text-only (Whisper) fallback spreads word timings across each clip.
+        """
+        audios: list[str | Path | npt.NDArray[np.float32]] = [
+            np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0 for pcm in pcms
+        ]
+        if language:
+            results = self._model.recognize(audios, sample_rate=_SAMPLE_RATE, language=language)
+        else:
+            results = self._model.recognize(audios, sample_rate=_SAMPLE_RATE)
+        return [
+            convert_onnx_asr_result(result, span_end=len(pcm) / BYTES_PER_SAMPLE / _SAMPLE_RATE)
+            for result, pcm in zip(results, pcms, strict=True)
+        ]
 
 
 def build_onnx_asr_adapter(
@@ -200,12 +210,13 @@ def build_onnx_asr_adapter(
     device: str = "auto",
     quantization: str | None = None,
     providers: Sequence[str] | None = None,
-    vad_enabled: bool = False,
-    vad_threshold: float | None = None,
     max_concurrency: int = 0,
     max_queue_depth: int = _DEFAULT_QUEUE_DEPTH,
 ) -> OnnxAsrASRAdapter:
     """Construct and return an OnnxAsrASRAdapter.
+
+    VAD Segmentation is not done here: the VAD Segmentation ASR Adapter
+    wraps this adapter when it is enabled (ADR 0026).
 
     Args:
         model_asr: onnx-asr model name or HF repo id, e.g. ``"nemo-parakeet-tdt-0.6b-v3"``.
@@ -213,11 +224,6 @@ def build_onnx_asr_adapter(
             when ``providers`` is not given explicitly.
         quantization: onnx-asr quantization selector, e.g. ``None`` or ``"int8"``.
         providers: Explicit onnxruntime providers; overrides ``device`` when supplied.
-        vad_enabled: Wrap the model with Silero VAD speech segmentation
-            (``onnx_asr.load_vad('silero')``). When True, ``recognize`` yields one
-            result per detected speech segment.
-        vad_threshold: Optional Silero VAD speech-probability threshold; only applied
-            when ``vad_enabled`` is True. ``None`` keeps onnx-asr's default.
         max_concurrency: Adapter Concurrency Policy permit count; 0 auto-sizes
             from the usable core count.
         max_queue_depth: Calls allowed to wait for a permit before rejection.
@@ -229,36 +235,21 @@ def build_onnx_asr_adapter(
     import onnx_asr
 
     resolved_providers = providers if providers is not None else providers_for_device(device)
-    session_options = build_asr_session_options()
     logger.info(
-        "Loading onnx-asr model '%s' (quantization=%s, providers=%s, vad=%s, tuned sess_options).",
+        "Loading onnx-asr model '%s' (quantization=%s, providers=%s, tuned sess_options).",
         model_asr,
         quantization,
         resolved_providers,
-        vad_enabled,
     )
     model = onnx_asr.load_model(
         model_asr,
         quantization=quantization,
-        sess_options=session_options,
+        sess_options=build_asr_session_options(),
         providers=resolved_providers,
     )
-    if vad_enabled:
-        vad = onnx_asr.load_vad(
-            "silero", sess_options=session_options, providers=resolved_providers
-        )
-        segmented = (
-            model.with_vad(vad)
-            if vad_threshold is None
-            else model.with_vad(vad, threshold=vad_threshold)
-        )
-        recognizer: TimestampedRecognizer = segmented.with_timestamps()
-    else:
-        recognizer = model.with_timestamps()
     logger.info("onnx-asr model loaded.")
     return OnnxAsrASRAdapter(
-        recognizer,
-        vad_enabled=vad_enabled,
+        model.with_timestamps(),
         admission=build_admission_controller(
             max_concurrency=max_concurrency, max_queue_depth=max_queue_depth
         ),

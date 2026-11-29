@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from typing import Protocol
+from collections.abc import AsyncIterator, Sequence
+from typing import Protocol, runtime_checkable
 
 from coro.audio import AudioInput
 from coro.core.models import (
@@ -37,15 +37,38 @@ class ASRAdapter(Protocol):
     ) -> list[TranscriptToken]: ...
 
 
+@runtime_checkable
+class BatchASRAdapter(Protocol):
+    """Protocol for ASR adapters that decode several clips in one model call.
+
+    The providers whose adapters implement it are listed in
+    ``PROVIDER_DECODES_BATCH`` of ``coro/backends/asr/factory.py``.
+    """
+
+    async def transcribe_pcm_batch(
+        self,
+        pcms: Sequence[bytes],
+        *,
+        language: str | None = None,
+        prompt: str | None = None,
+    ) -> list[list[TranscriptToken]]:
+        """Return the clip-relative tokens of each clip in ``pcms``, in order."""
+        ...
+
+
 class SpeechSegmenter(Protocol):
     """Protocol for the port that finds Speech Spans in 16 kHz mono s16le PCM.
 
     Synchronous: callers run it in a worker thread. The threshold is fixed at
-    construction.
+    construction; ``with_threshold`` gives another threshold over the same model.
     """
 
     def speech_spans(self, pcm: bytes) -> list[tuple[int, int]]:
         """Return the Speech Spans of ``pcm`` as ``[start, end)`` sample ranges."""
+        ...
+
+    def with_threshold(self, threshold: float) -> SpeechSegmenter:
+        """Return a Speech Segmenter over the same model that uses ``threshold``."""
         ...
 
 

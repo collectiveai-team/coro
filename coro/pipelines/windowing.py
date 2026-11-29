@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from coro.audio import BYTES_PER_SAMPLE, SAMPLE_RATE
 from coro.core.logger import get_logger
+from coro.core.prompt import PROMPT_TOKEN_LIMIT, bounded_prompt
 from coro.core.protocols import ASRAdapter
 from coro.core.models import (
     StreamEvent,
@@ -21,8 +22,6 @@ from coro.settings.selection import DEFAULT_OVERLAP_SECONDS, DEFAULT_WINDOW_SECO
 logger = get_logger(__name__)
 
 BYTES_PER_SECOND = SAMPLE_RATE * BYTES_PER_SAMPLE
-PROMPT_TOKEN_LIMIT = 50
-PROMPT_CHAR_LIMIT = 200
 
 
 # MARK: Result Model
@@ -124,7 +123,7 @@ class _PromptCarry:
     def extend(self, tokens: list[TranscriptToken]) -> None:
         """Fold newly accepted tokens into the bounded carry-over text."""
         self._tokens.extend(tokens)
-        self.text = "".join(token.text for token in self._tokens)[-PROMPT_CHAR_LIMIT:]
+        self.text = bounded_prompt(list(self._tokens))
 
 
 def _reconcile(window_tokens: list[TranscriptToken], plan: _WindowPlan) -> list[TranscriptToken]:

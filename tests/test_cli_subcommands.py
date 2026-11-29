@@ -36,6 +36,12 @@ class _FakeASR:
         self.windows += 1
         return [TranscriptToken(start=0.0, end=0.1, text=" hola.", probability=0.9)]
 
+    async def transcribe_pcm_batch(
+        self, pcms: list[bytes], *, language: str | None = None, prompt: str | None = None
+    ) -> list[list[TranscriptToken]]:
+        """Decode each clip as ``transcribe_pcm`` does, like the default onnx-canary-split."""
+        return [await self.transcribe_pcm(pcm, language=language, prompt=prompt) for pcm in pcms]
+
 
 @dataclass
 class _InProcessServer:
@@ -58,10 +64,10 @@ class _InProcessServer:
 
 
 @pytest.fixture
-def fake_asr(monkeypatch):
+def fake_asr(monkeypatch, whole_input_speech_segmenter):
     """Serve the ASR Backend Adapter Factory an in-memory adapter."""
     adapter = _FakeASR()
-    monkeypatch.setattr(asr_factory, "build_asr_adapter", lambda settings: adapter)
+    monkeypatch.setattr(asr_factory, "build_asr_adapter", lambda settings, **options: adapter)
     return adapter
 
 

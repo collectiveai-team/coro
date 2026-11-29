@@ -13,23 +13,18 @@ import json
 from unittest.mock import patch
 
 import pytest
+from support.adapters import BatchRecordingASR
 from support.factories import make_wav
 
 from coro.cli import main
 from coro.core.models import TranscriptToken
 
 
-class _FakeASR:
-    """ASR Adapter standing in for a model, so no model is ever loaded."""
-
-    honours_prompt = False
+class _FakeASR(BatchRecordingASR):
+    """In-memory ASR Adapter answering " hola." for every window."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str | None, str | None]] = []
-
-    async def transcribe_pcm(self, pcm, *, language=None, prompt=None):
-        self.calls.append((language, prompt))
-        return [TranscriptToken(start=0.0, end=0.1, text=" hola.", probability=0.9)]
+        super().__init__([TranscriptToken(start=0.0, end=0.1, text=" hola.", probability=0.9)])
 
 
 @pytest.fixture
@@ -41,7 +36,7 @@ def audio_file(tmp_path):
 
 
 @pytest.fixture
-def fake_asr():
+def fake_asr(whole_input_speech_segmenter):
     """Patch the ASR Backend Adapter Factory so no model is constructed."""
     adapter = _FakeASR()
     with patch("coro.backends.asr.factory.build_asr_adapter", autospec=True, return_value=adapter):
@@ -101,7 +96,7 @@ def test_it_reports_the_configuration_that_produced_the_result(
 def test_it_forwards_the_language_hint(audio_file, tmp_path, fake_asr, no_network):
     _run(str(audio_file), "-o", str(tmp_path / "out.json"), "--language", "es")
 
-    assert fake_asr.calls[0][0] == "es"
+    assert fake_asr.languages[0] == "es"
 
 
 def test_it_accepts_server_settings_flags(audio_file, tmp_path, fake_asr, no_network, capsys):
@@ -154,7 +149,9 @@ def test_a_fully_cached_run_is_byte_identical_to_the_cold_one(
     assert (tmp_path / "warm.json").read_text() == (tmp_path / "cold.json").read_text()
 
 
-def test_a_fully_cached_run_never_builds_the_adapter(audio_file, tmp_path, undetectable_filesystem):
+def test_a_fully_cached_run_never_builds_the_adapter(
+    audio_file, tmp_path, undetectable_filesystem, whole_input_speech_segmenter
+):
     """The point of the fast path is skipping the model load, not just inference.
 
     ``--language es`` isolates the window-cache-driven laziness this test
@@ -186,7 +183,7 @@ def test_a_fully_cached_run_never_builds_the_adapter(audio_file, tmp_path, undet
 
 
 def test_an_auto_lid_capable_default_still_loads_once_per_run_for_detection(
-    audio_file, tmp_path, undetectable_filesystem
+    audio_file, tmp_path, undetectable_filesystem, whole_input_speech_segmenter
 ):
     """A known, accepted trade-off of the default ASR Backend Provider having auto-LID.
 
@@ -237,7 +234,9 @@ def _served_response(audio_file) -> object:
     return served.json()
 
 
-def test_its_output_matches_what_the_endpoint_would_return(audio_file, tmp_path, no_network):
+def test_its_output_matches_what_the_endpoint_would_return(
+    audio_file, tmp_path, no_network, whole_input_speech_segmenter
+):
     """Otherwise `coro run` is a fourth response shape nobody documented."""
     served = _served_response(audio_file)
 

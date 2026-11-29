@@ -16,7 +16,7 @@ from coro.backends.asr.onnx_canary_split import (
     OnnxCanarySplitASRAdapter,
     build_onnx_canary_split_adapter,
 )
-from coro.backends.asr.onnx_canary_split_retry import DecoderRetry, repeated_phrase
+from coro.backends.asr.onnx_canary_split_retry import DecoderRetry
 from coro.core.models import TranscriptToken
 
 SAMPLE_RATE = 16_000
@@ -138,31 +138,6 @@ async def test_less_than_five_seconds_of_uncovered_speech_is_not_retried():
     await _words(adapter)
 
     assert retry.calls == 0
-
-
-@pytest.mark.parametrize(
-    ("text", "loop"),
-    [
-        ("92. 92. 92. 92. 92. 92.", "92"),
-        ("Güey, güey, güey, güey, güey, güey", "güey"),
-        ("a b " * 6, "a b"),
-        ("uno dos tres cuatro " * 6, "uno dos tres cuatro"),
-    ],
-)
-def test_loops_of_one_to_four_words_are_found(text, loop):
-    assert repeated_phrase(text) == loop
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "no no no no no",
-        "uno dos tres cuatro cinco " * 6,
-        "sí, sí, claro, sí, sí, sí, sí",
-    ],
-)
-def test_valid_repetition_is_not_a_loop(text):
-    assert repeated_phrase(text) is None
 
 
 class RecordingSession:

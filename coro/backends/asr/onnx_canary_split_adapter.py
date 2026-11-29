@@ -8,23 +8,29 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
 from coro.audio import SAMPLE_RATE
+from coro.backends.asr.canary_word_loops import (
+    align_reading,
+    cut_at_word_loop,
+    recover_word_loop,
+)
 from coro.backends.asr.concurrency import AdmissionController, build_admission_controller
 from coro.backends.asr.errors import AsrUnsupportedLanguageError
 from coro.backends.asr.onnx_canary_split_language import (
     _partial_prompt_lid,
     resolve_canary_language,
 )
+from coro.backends.asr.onnx_canary_split_batch import SplitCanaryAsr, decode_batch
 from coro.backends.asr.onnx_canary_split_retry import RetryCountTable, keep_reading, retry_reason
 from coro.backends.asr.subword_tokens import words_from_text
 from coro.core.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Sequence
 
     from coro.backends.asr.canary_ctc_alignment import CanaryWordAligner
     from coro.backends.asr.onnx_canary_split_retry import DecoderRetry, RetryReason
@@ -39,22 +45,6 @@ logger = get_logger(__name__)
 # Admission queue depth used when an adapter is built without explicit settings
 # (direct construction in tests and tooling); the factory always passes one.
 _DEFAULT_QUEUE_DEPTH = 32
-
-
-class SplitCanaryAsr(Protocol):
-    """The split-decode ``NemoConformerAED`` surface the adapter calls."""
-
-    language_token_ids: dict[str, int]
-
-    def recognize_batch(
-        self,
-        waveforms: npt.NDArray[np.float32],
-        waveforms_len: npt.NDArray[np.int64],
-        /,
-        **kwargs: object,
-    ) -> Iterator[object]:
-        """Recognize a waveform batch, one result per waveform."""
-        ...
 
 
 class OnnxCanarySplitASRAdapter:
@@ -91,6 +81,8 @@ class OnnxCanarySplitASRAdapter:
             max_concurrency=0, max_queue_depth=_DEFAULT_QUEUE_DEPTH
         )
         self._alignment_fallbacks = 0
+        self._word_loop_recoveries = 0
+        self._decode_cap_hits = 0
         self._decoder_retries: RetryCountTable = {}
         self._counts_lock = threading.Lock()
 
@@ -98,6 +90,16 @@ class OnnxCanarySplitASRAdapter:
     def alignment_fallbacks_total(self) -> int:
         """Windows whose CTC word alignment failed and got evenly spread word timings."""
         return self._alignment_fallbacks
+
+    @property
+    def word_loop_recoveries_total(self) -> int:
+        """Windows whose word loop exceeded the CTC frame budget and was cut."""
+        return self._word_loop_recoveries
+
+    @property
+    def decode_cap_hits_total(self) -> int:
+        """Clips whose decode reached its per-item token cap and had its word loop cut."""
+        return self._decode_cap_hits
 
     @property
     def decoder_retries_total(self) -> RetryCountTable:
@@ -200,43 +202,89 @@ class OnnxCanarySplitASRAdapter:
         audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
 
         async with self._admission.admit():
-            return await asyncio.to_thread(self._transcribe_window, pcm, audio, resolved)
+            clips = await asyncio.to_thread(self._transcribe_clips, [pcm], [audio], resolved)
+        return clips[0]
 
-    def _transcribe_window(
-        self, pcm: bytes, audio: npt.NDArray[np.float32], language: str
-    ) -> list[TranscriptToken]:
-        """Decode one window, retry it with the INT8 decoder step when needed, and align it.
+    async def transcribe_pcm_batch(
+        self,
+        pcms: Sequence[bytes],
+        *,
+        language: str | None = None,
+        prompt: str | None = None,
+    ) -> list[list[TranscriptToken]]:
+        """Transcribe several clips with one ``recognize_batch`` call and one admission.
 
-        A failed alignment does not fail the request: the window keeps its
-        decoded words, with timings spread evenly across the window.
+        Each clip is aligned on its own, and gets the INT8 retry and the
+        alignment fallback on its own, as in :meth:`transcribe_pcm`. Each
+        clip's tokens are relative to that clip's start. ``prompt`` is ignored.
+
+        Raises:
+            AsrCapacityError: If the admission queue is full.
+            AsrUnsupportedLanguageError: As for :meth:`transcribe_pcm`.
+
         """
-        text, tokens = self._decode_and_align(self._asr, audio, language)
+        if not pcms:
+            return []
+        resolved = self.resolve_language(language)
+        audios = [np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0 for pcm in pcms]
+
+        async with self._admission.admit():
+            return await asyncio.to_thread(self._transcribe_clips, pcms, audios, resolved)
+
+    def _transcribe_clips(
+        self, pcms: Sequence[bytes], audios: list[npt.NDArray[np.float32]], language: str
+    ) -> list[list[TranscriptToken]]:
+        """Decode the clips in one batch, then retry and align each clip on its own.
+
+        A failed alignment does not fail the request: the clip keeps its
+        decoded words, with timings spread evenly across the clip.
+        """
+        texts = self._decode_texts(self._asr, audios, language)
+        return [
+            self._finish_clip(pcm, audio, text, language)
+            for pcm, audio, text in zip(pcms, audios, texts, strict=True)
+        ]
+
+    def _finish_clip(
+        self, pcm: bytes, audio: npt.NDArray[np.float32], text: str, language: str
+    ) -> list[TranscriptToken]:
+        """Align one decoded clip, retry it with the INT8 step when needed, or spread its words.
+
+        A reading still rejected for exceeding the CTC frame budget has its word
+        loop cut and is aligned again, so spread words never keep a loop.
+        """
+        reading = align_reading(self._word_aligner, audio, text)
         retry = self._decoder_retry
         if retry is not None:
-            spans = retry.speech_segmenter.speech_spans(pcm) if tokens is not None else []
-            reason = retry_reason(text, tokens, spans, len(audio))
+            spans = retry.speech_segmenter.speech_spans(pcm) if reading.tokens is not None else []
+            reason = retry_reason(reading.text, reading.tokens, spans, len(audio))
             if reason is not None:
                 self._count_retry(reason)
-                retried = self._decode_and_align(retry.asr, audio, language)
-                text, tokens = keep_reading(reason, (text, tokens), retried)
-        if tokens is not None:
-            return tokens
-        return self._spread_words(text, len(audio) / SAMPLE_RATE)
+                retried_text = self._decode_texts(retry.asr, [audio], language)[0]
+                retried = align_reading(self._word_aligner, audio, retried_text)
+                reading = keep_reading(reason, reading, retried)
+        if reading.tokens is None and (
+            recovered := recover_word_loop(self._word_aligner, audio, reading)
+        ):
+            with self._counts_lock:
+                self._word_loop_recoveries += 1
+            reading = recovered
+        if reading.tokens is not None:
+            return reading.tokens
+        return self._spread_words(reading.text, len(audio) / SAMPLE_RATE)
 
-    def _decode_and_align(
-        self, asr: SplitCanaryAsr, audio: npt.NDArray[np.float32], language: str
-    ) -> tuple[str, list[TranscriptToken] | None]:
-        """Decode one window with ``asr`` and align its text; None when alignment rejects it."""
-        lengths = np.array([len(audio)], dtype=np.int64)
-        result = next(iter(asr.recognize_batch(audio[None, :], lengths, language=language)))
-        text = (getattr(result, "text", "") or "").strip()
-        if not text:
-            return text, []
-        try:
-            return text, self._word_aligner.align(audio, text)
-        except ValueError as error:
-            logger.info("CTC word alignment rejected a decoded window: %s", error)
-            return text, None
+    def _decode_texts(
+        self, asr: SplitCanaryAsr, audios: list[npt.NDArray[np.float32]], language: str
+    ) -> list[str]:
+        """Decode the clips and cut the word loop of each clip that hit its decode cap."""
+        texts: list[str] = []
+        for text, cap_hit in decode_batch(asr, audios, language):
+            if cap_hit:
+                with self._counts_lock:
+                    self._decode_cap_hits += 1
+                text = cut_at_word_loop(text)
+            texts.append(text)
+        return texts
 
     def _spread_words(self, text: str, duration: float) -> list[TranscriptToken]:
         """Count an alignment fallback and spread the window's words across it."""

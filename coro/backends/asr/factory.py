@@ -14,13 +14,13 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING
 
+from coro.backends.asr.lazy_adapter import LazyASRAdapter, LazyBatchASRAdapter
 from coro.core.logger import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from coro.core.models import TranscriptToken
-    from coro.core.protocols import ASRAdapter
+    from coro.core.protocols import ASRAdapter, SpeechSegmenter
     from coro.settings import ServerSettings
 
 logger = get_logger(__name__)
@@ -39,6 +39,14 @@ PROVIDER_HONOURS_PROMPT: dict[str, bool] = {
     "onnx-canary-split": False,
     "faster-whisper": True,
 }
+
+
+# MARK: Batch Capability
+# The ASR Backend Providers whose adapters implement ``transcribe_pcm_batch``,
+# known without building the adapter, so ``LazyASRAdapter`` offers the batch
+# method before the model loads. ``test_asr_factory`` asserts it matches the
+# adapter classes.
+PROVIDER_DECODES_BATCH: frozenset[str] = frozenset({"onnx-asr", "onnx-canary-split"})
 
 
 # MARK: Auto-LID Capability
@@ -109,6 +117,24 @@ def warn_ignored_asr_settings(settings: ServerSettings) -> list[str]:
     return ignored
 
 
+def warn_deprecated_asr_settings(settings: ServerSettings) -> list[str]:
+    """Warn about each deprecated onnx-asr VAD setting the operator used (ADR 0026).
+
+    Args:
+        settings: Server Startup Selection to inspect.
+
+    Returns:
+        The logged deprecation messages.
+
+    """
+    from coro.settings.vad_segmentation import onnx_vad_alias_warnings
+
+    messages = onnx_vad_alias_warnings(settings)
+    for message in messages:
+        logger.warning("%s", message)
+    return messages
+
+
 # MARK: Provider Builders
 # Each ASR Backend Provider's adapter builder, as (module, function). The module
 # is imported only when its provider is selected, so one provider's heavy
@@ -151,6 +177,7 @@ def build_asr_adapter(
     settings: ServerSettings,
     *,
     load_builder: Callable[[str], Callable[..., ASRAdapter]] = load_asr_adapter_builder,
+    speech_segmenter: SpeechSegmenter | None = None,
 ) -> ASRAdapter:
     """Build an ASR Adapter for the configured ASR Backend Provider.
 
@@ -158,6 +185,9 @@ def build_asr_adapter(
         settings: Server Startup Selection providing the ASR Backend Provider,
             ASR Model Selection, and provider-specific options.
         load_builder: Returns the adapter builder of a provider.
+        speech_segmenter: The Speech Segmenter of VAD Segmentation, when it
+            is enabled. ``onnx-canary-split`` reuses it for its decoder retry
+            instead of loading a second one.
 
     Returns:
         A ready-to-use ASR Adapter.
@@ -168,6 +198,7 @@ def build_asr_adapter(
     """
     provider = settings.backend_asr
     warn_ignored_asr_settings(settings)
+    warn_deprecated_asr_settings(settings)
     build = load_builder(provider)
 
     if provider == "onnx-asr":
@@ -175,8 +206,6 @@ def build_asr_adapter(
             settings.model_asr,
             device=settings.asr_device,
             quantization=settings.asr_quantization,
-            vad_enabled=settings.asr_onnx_vad == "enabled",
-            vad_threshold=settings.asr_onnx_vad_threshold,
             max_concurrency=settings.asr_max_concurrency,
             max_queue_depth=settings.asr_max_queue_depth,
         )
@@ -201,6 +230,7 @@ def build_asr_adapter(
             max_queue_depth=settings.asr_max_queue_depth,
             hf_token=settings.hf_token.get_secret_value() if settings.hf_token else None,
             fallback_language=settings.asr_fallback_language,
+            **({} if speech_segmenter is None else {"speech_segmenter": speech_segmenter}),
         )
 
     if provider == "onnx-genai":
@@ -231,119 +261,76 @@ def build_asr_adapter(
     raise ValueError(msg)
 
 
-# MARK: Deferred Construction
-class LazyASRAdapter:
-    """An ASR Adapter that builds the real one on first inference.
-
-    Loading a model costs seconds and hundreds of megabytes, and a fully-cached
-    run needs neither: every window is answered from disk. Deferring construction
-    is what makes such a run genuinely fast rather than merely inference-free.
-
-    Server startup keeps eager construction so Server Warmup and readiness
-    semantics are unchanged; this is for the offline command.
-    """
-
-    def __init__(
-        self,
-        build: Callable[[], ASRAdapter],
-        *,
-        honours_prompt: bool,
-        detects_language: bool = False,
-    ) -> None:
-        """Defer adapter construction.
-
-        Args:
-            build: Zero-argument builder returning the real ASR Adapter.
-            honours_prompt: The provider's declared prompt capability, known
-                without building, so a cache fingerprint can be derived first.
-            detects_language: The provider's declared auto-LID capability,
-                known without building (see :data:`PROVIDER_DETECTS_LANGUAGE`)
-                -- without it, :meth:`detect_language` would force-load the
-                model on every request without an explicit language, for
-                every provider, defeating laziness for the common case.
-
-        """
-        self._build = build
-        self._adapter: ASRAdapter | None = None
-        self.honours_prompt = honours_prompt
-        self._detects_language = detects_language
-
-    @property
-    def loaded(self) -> bool:
-        """Whether the real adapter has been constructed."""
-        return self._adapter is not None
-
-    def resolve(self) -> ASRAdapter:
-        """Return the real adapter, constructing it on first call."""
-        if self._adapter is None:
-            self._adapter = self._build()
-        return self._adapter
-
-    async def transcribe_pcm(
-        self,
-        pcm: bytes,
-        *,
-        language: str | None = None,
-        prompt: str | None = None,
-    ) -> list[TranscriptToken]:
-        """Build the adapter if needed, then transcribe through it."""
-        return await self.resolve().transcribe_pcm(pcm, language=language, prompt=prompt)
-
-    async def detect_language(self, pcm: bytes) -> str | None:
-        """Resolve the adapter and forward, but only for a provider with auto-LID.
-
-        Without ``detects_language`` gating this, EVERY lazily-wrapped
-        request without an explicit language would force-load the model on
-        window 1 just to learn it has no ``detect_language`` -- defeating
-        laziness's whole point (a fully-cached run must load nothing) for
-        every provider, not just auto-LID-capable ones. When it *is*
-        capable, the same lazy load ``transcribe_pcm`` would have paid on a
-        cache miss simply happens one call earlier.
-        """
-        if not self._detects_language:
-            return None
-        detect = getattr(self.resolve(), "detect_language", None)
-        if detect is None:
-            return None
-        return await detect(pcm)
-
-
 # MARK: ASR Adapter Stack
 def build_asr_adapter_stack(settings: ServerSettings, *, lazy: bool = False) -> ASRAdapter:
-    """Build the ASR Adapter, wrapped by the ASR window cache when it is enabled.
+    """Build the ASR Adapter stack for the Server Startup Selection.
 
-    This is the cache's only integration point. Every pipeline and every route
-    reaches the model through the returned object, so the cache cannot drift out
-    of sync with them.
+    Outermost first: the ASR window cache when it is enabled, Speech
+    Segmentation when it wraps the backend adapter, ``LazyASRAdapter`` when
+    ``lazy``, and the backend adapter. Every pipeline and every route reaches
+    the model through the returned object, so the cache cannot drift out of
+    sync with them.
 
     Args:
         settings: Server Startup Selection.
-        lazy: Defer construction of the real adapter until the first window that
-            actually misses the cache.
+        lazy: Defer construction of the backend adapter and of the Speech
+            Segmenter until the first window that actually misses the cache.
 
     Returns:
-        An ASR Adapter, possibly a ``CachingASRAdapter`` decorator.
+        An ASR Adapter, possibly wrapped by VAD Segmentation and by a
+        ``CachingASRAdapter``.
 
     """
+    from coro.backends.asr.vad_segmentation import (
+        VadSegmentationASRAdapter,
+        build_speech_segmenter,
+    )
+
     provider = settings.backend_asr
     honours_prompt = PROVIDER_HONOURS_PROMPT.get(provider, True)
-    detects_language = PROVIDER_DETECTS_LANGUAGE.get(provider, False)
-
-    inner: ASRAdapter
-    if lazy:
-        inner = LazyASRAdapter(
-            lambda: build_asr_adapter(settings),
-            honours_prompt=honours_prompt,
-            detects_language=detects_language,
-        )
-    else:
-        inner = build_asr_adapter(settings)
-
+    speech_segmenter = build_speech_segmenter(settings, lazy=lazy)
+    inner = _build_backend_adapter(
+        settings, lazy=lazy, honours_prompt=honours_prompt, speech_segmenter=speech_segmenter
+    )
+    if speech_segmenter is not None:
+        inner = VadSegmentationASRAdapter(inner, speech_segmenter=speech_segmenter)
     if settings.asr_cache != "enabled":
         return inner
+    return _with_window_cache(settings, inner, honours_prompt=honours_prompt)
 
+
+def _build_backend_adapter(
+    settings: ServerSettings,
+    *,
+    lazy: bool,
+    honours_prompt: bool,
+    speech_segmenter: SpeechSegmenter | None,
+) -> ASRAdapter:
+    """Build the backend adapter, behind a ``LazyASRAdapter`` when ``lazy``."""
+
+    def build() -> ASRAdapter:
+        if speech_segmenter is None:
+            return build_asr_adapter(settings)
+        return build_asr_adapter(settings, speech_segmenter=speech_segmenter)
+
+    if not lazy:
+        return build()
+    lazy_class = (
+        LazyBatchASRAdapter if settings.backend_asr in PROVIDER_DECODES_BATCH else LazyASRAdapter
+    )
+    return lazy_class(
+        build,
+        honours_prompt=honours_prompt,
+        detects_language=PROVIDER_DETECTS_LANGUAGE.get(settings.backend_asr, False),
+    )
+
+
+def _with_window_cache(
+    settings: ServerSettings, inner: ASRAdapter, *, honours_prompt: bool
+) -> ASRAdapter:
+    """Wrap ``inner`` with the ASR window cache."""
     from coro.cache.adapter import CachingASRAdapter
-    from coro.cache.fingerprint import asr_fingerprint
+    from coro.cache.fingerprint import window_cache_fingerprint
     from coro.cache.store import ASRCacheStore
 
     directory = settings.asr_cache_dir or ""
@@ -352,12 +339,7 @@ def build_asr_adapter_stack(settings: ServerSettings, *, lazy: bool = False) -> 
         max_bytes=settings.asr_cache_max_mb * 1024 * 1024,
         ttl_seconds=settings.asr_cache_ttl_days * 86400.0,
     )
-    fingerprint = asr_fingerprint(
-        settings,
-        honours_prompt=honours_prompt,
-        window_seconds=settings.asr_window_seconds,
-        overlap_seconds=settings.asr_window_overlap_seconds,
-    )
+    fingerprint = window_cache_fingerprint(settings, honours_prompt=honours_prompt)
     logger.info(
         "ASR window cache enabled dir=%s fingerprint=%s entries=%d bytes=%d",
         directory,

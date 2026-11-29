@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from coro.cache.directory import CacheDirectoryError, default_cache_dir, resolve_cache_dir
 from coro.settings import ServerSettings
+from support.adapters import RecordingASR
 
 
 # MARK: Directory Resolution
@@ -76,38 +77,27 @@ def test_the_cache_is_disabled_by_default():
 
 # MARK: Server Warmup
 def test_warmup_still_reaches_the_model_with_a_populated_cache(
-    tmp_path, monkeypatch, undetectable_filesystem
+    tmp_path, monkeypatch, undetectable_filesystem, whole_input_speech_segmenter
 ):
     """Readiness must keep meaning "the model loaded and ran", start after start."""
-    from unittest.mock import patch
-
     from starlette.testclient import TestClient
 
     from coro.app import create_app
+    from coro.backends.asr import factory as asr_factory
     from coro.core.models import TranscriptToken
 
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
-    calls: list[int] = []
-
-    class _CountingASR:
-        honours_prompt = False
-
-        async def transcribe_pcm(self, pcm, *, language=None, prompt=None):
-            calls.append(len(pcm))
-            return [TranscriptToken(start=0.0, end=1.0, text=" warm", probability=0.5)]
+    asr = RecordingASR([TranscriptToken(start=0.0, end=1.0, text=" warm", probability=0.5)])
+    asr.honours_prompt = False
+    monkeypatch.setattr(asr_factory, "build_asr_adapter", lambda settings, **options: asr)
 
     settings = ServerSettings(asr_cache="enabled", warmup="enabled", _env_file=None)
     readiness: list[bool] = []
-    with patch(
-        "coro.backends.asr.factory.build_asr_adapter",
-        autospec=True,
-        side_effect=lambda _s: _CountingASR(),
-    ):
-        for _ in range(2):
-            with TestClient(create_app(settings)) as client:
-                readiness.append(client.get("/health").json()["warmup_ready"])
+    for _ in range(2):
+        with TestClient(create_app(settings)) as client:
+            readiness.append(client.get("/health").json()["warmup_ready"])
 
     assert readiness == [True, True]
     # Two starts, and the second still ran the model: a warmup served from the
-    # cache would have left this at one window's worth of calls.
-    assert len(calls) == 2
+    # cache would have left this at one window.
+    assert len(asr.window_sizes) == 2

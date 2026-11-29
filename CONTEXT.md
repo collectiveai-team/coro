@@ -427,6 +427,15 @@ _Avoid_: Not-ready server, failed diarization server
 Startup code that creates ASR and diarization adapters from backend provider and model selections.
 _Avoid_: Pipeline-owned backend construction, direct provider calls
 
+**VAD Segmentation**:
+An ASR Adapter that wraps another ASR Adapter. It transcribes only the Speech Spans of each ASR Windowing window and shifts the tokens by the start of each Speech Span. The `coro_vad` and `coro_vad_threshold` request fields turn it on or off and set its threshold.
+
+**Speech Segmenter**:
+The port that returns the Speech Spans of 16 kHz PCM audio.
+
+**Speech Span**:
+A `[start, end)` range of samples in one window that the Speech Segmenter labels as speech.
+
 ## Relationships
 
 - A **Benchmark Run** processes a **Workload Set** of **Workload Item** values sequentially against one server process tree.
