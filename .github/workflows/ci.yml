@@ -128,7 +128,7 @@ jobs:
           git checkout --detach "${{ github.event.pull_request.head.sha }}"
 
       - name: Diff for breaking changes
-        uses: oasdiff/oasdiff-action/breaking@14ca7009a63c417dfe27b7c44359c4bcccaf8eee # main as of 2026-10-06
+        uses: oasdiff/oasdiff-action/breaking@533dbf3adf9462a3f4fe58bd61231c977d837342 # main as of 2026-10-06
         with:
           base: .tmp/base/openapi.json
           revision: .tmp/head/openapi.json
