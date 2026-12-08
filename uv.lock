@@ -1933,7 +1933,7 @@ hub = [
 
 [[package]]
 name = "onnxruntime"
-version = "1.31.1"
+version = "1.32.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "flatbuffers" },
@@ -1942,27 +1942,27 @@ dependencies = [
     { name = "protobuf" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0e/f7/cecc0efeeea83bff2f7789ae1b80f27fa0f0210d6d9d66d1f0031a6b5e47/onnxruntime-1.31.1-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:96dd2564b10ea7153ad9c207e7cd8e5917cb3ba521e0e0a62ac03486fdc8d56c", size = 20882125, upload-time = "2026-10-26T19:26:16.256Z" },
-    { url = "https://files.pythonhosted.org/packages/ba/e4/1ed1a7a5f4702d899091fa2b976d377995250c307326ec8dc9ae6378aa13/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:0b9a492176886992e0e875f06bc0367e333f5fff11711a2d642e18b02f3009cc", size = 21420803, upload-time = "2026-10-26T19:26:19.487Z" },
-    { url = "https://files.pythonhosted.org/packages/eb/27/c6a823bac55b2977bea2027c3ec9393a2c1002cb9a09eb40354563e02730/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:1f3dea47f2f0e5117c2404cea7d21fd253ae7836a3bf167a501cdfbb2600d536", size = 23760988, upload-time = "2026-10-26T19:26:23.153Z" },
-    { url = "https://files.pythonhosted.org/packages/45/b2/793b4051d8dc6acb379ead9b72050f0ffa283ca49a6904add2e218b83e2e/onnxruntime-1.31.1-cp312-cp312-win_amd64.whl", hash = "sha256:ae8a9a351efda685cc59a66226cdefaa37a126c1d66872ca23a2de9425326130", size = 14888466, upload-time = "2026-10-26T19:26:25.816Z" },
-    { url = "https://files.pythonhosted.org/packages/ed/72/09d635ab4b6137d8ac63d4911a37dad8b1ef15a77d20b65d7ed40fdca012/onnxruntime-1.31.1-cp312-cp312-win_arm64.whl", hash = "sha256:fe8b9ac1ae8e894e12c47ee82e4f6dfc1835768133687257866469fda80d0bf1", size = 14740724, upload-time = "2026-10-26T19:26:28.682Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/a4/480cd367bc135dd9951c89d461cc6af6be9302cd2ce91e231f6cb0e7ee1b/onnxruntime-1.32.0-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:d52510bbbcc880c13b826f7d75cdf33ac5cf0bb864d960000fc29ce73f0cb83e", size = 22519308, upload-time = "2026-11-13T11:06:13.395Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/8f/1e43fb994513c7c7a9c6965272ef89d963c1bd4080993a6267bf913701d1/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:e36c187006e7a7c8b8d6d57f1a209dd63f52430dca6c282b177718ad6b841054", size = 23196724, upload-time = "2026-11-13T11:06:16.67Z" },
+    { url = "https://files.pythonhosted.org/packages/a3/81/55845186c20cba59f614991f4065dea148e48eeb9749893768c85ce64327/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:99e1074c4b2197accd5073052a465361be17b89c093b8ffb6e6bd8f986c52df8", size = 27780211, upload-time = "2026-11-13T11:06:19.734Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/3e/27039badc39a1b01628b6b40b1ff1bf4a886e6dfb2f311c483606b7c86f7/onnxruntime-1.32.0-cp312-cp312-win_amd64.whl", hash = "sha256:efe7456952c243a05a53d5b8732953625144642c2f3989094277f6217f0c0c40", size = 16698767, upload-time = "2026-11-13T11:06:22.618Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/e1/2ee4e15cebe7c2868e1d9ef391450db0951e6bbb2f01b2eb926722e19397/onnxruntime-1.32.0-cp312-cp312-win_arm64.whl", hash = "sha256:64d394c69d561af3efd4d4f49dcac8f11d0ce135a20701c16d53b74056cd4cf8", size = 16030610, upload-time = "2026-11-13T11:06:25.786Z" },
 ]
 
 [[package]]
 name = "onnxruntime-genai"
-version = "0.17.1"
+version = "0.20.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "onnxruntime" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/33/8f/82dc39e40fe475b1d235da8f9b7afef1831a44dea6bf666d53ff6805d96d/onnxruntime_genai-0.17.1-cp312-cp312-macosx_12_0_arm64.whl", hash = "sha256:507a9c31405475861d1615685af0bd31b4743e7bfe1483493f6172c7b6923d81", size = 4746273, upload-time = "2026-09-29T05:18:39.148Z" },
-    { url = "https://files.pythonhosted.org/packages/ee/65/efede2fc12a1cad861615f2ab959bb3bc30a22cd494fbbb315d9d4551720/onnxruntime_genai-0.17.1-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:a887b1bd47a0fe197d5af87bffe4af5e08c9a18186abaea3508532543aa25139", size = 11967253, upload-time = "2026-09-29T05:18:41.032Z" },
-    { url = "https://files.pythonhosted.org/packages/f0/37/0acfad3db76f97d890b2aa71e29b795693b0ff89158086ea2957b88a5655/onnxruntime_genai-0.17.1-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:89ad23eddcb24158809ad83fdd3a7a88e5928a0026ca7cd6baa0807b0d6cb579", size = 12312990, upload-time = "2026-09-29T05:18:43.567Z" },
-    { url = "https://files.pythonhosted.org/packages/d9/36/a4e1da428d99190453de629a4d4b30c47c81c366d2060daaa1a9acb097d4/onnxruntime_genai-0.17.1-cp312-cp312-win_amd64.whl", hash = "sha256:7c7e6ec20710059f8f72f2fad1e9127eb955cd9059b1321da6f15374b1b0ba78", size = 4224498, upload-time = "2026-09-29T05:18:45.592Z" },
-    { url = "https://files.pythonhosted.org/packages/3a/b0/c92c40901d00edb38e2562249a927ed733df7774aec8b87aba067ee24f91/onnxruntime_genai-0.17.1-cp312-cp312-win_arm64.whl", hash = "sha256:8f9fe06c0240f704215fb175597f72298e7d14d9cc9fe1d739ce77e295a17a0e", size = 4069076, upload-time = "2026-09-29T05:18:47.058Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/bf/e6e2bb7c63ba873eb41d2f5e79f8acf15e4b8e87c15b7cc9f4bee90c3976/onnxruntime_genai-0.20.0-cp312-cp312-macosx_12_0_arm64.whl", hash = "sha256:7732173c0736c45ccbe3f11ba0a8b629f94965e90e11599650a6cea4f4ef4d54", size = 5011467, upload-time = "2026-11-14T20:27:08.619Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/0b/716a8bd375813755f0fdfd2dc7566f58589c2668948d6c4c38cd9aad5156/onnxruntime_genai-0.20.0-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:2bdb673673e448bcb0fa45ae6055d81502f51e8bd82256cfe69560fcf52981a3", size = 7075054, upload-time = "2026-11-14T20:27:10.823Z" },
+    { url = "https://files.pythonhosted.org/packages/1b/2b/261e99836e7975b5446171fcca5e15213174feffef3f9a167b3bf9d80e8e/onnxruntime_genai-0.20.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:2eed95baa10521bbd000591e3646302ade7afef7bafa28b58c590896fec1edee", size = 7559816, upload-time = "2026-11-14T20:27:12.955Z" },
+    { url = "https://files.pythonhosted.org/packages/55/2e/0c5d61facb932a8fc1736808c1b688e22e97a66ca01f13fef6bb72c52701/onnxruntime_genai-0.20.0-cp312-cp312-win_amd64.whl", hash = "sha256:e44c43a3fb3223e39c17aff9a7c9ae26ab7d49a67b039f16b99c606ed6c46331", size = 5149103, upload-time = "2026-11-14T20:27:14.92Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/a5/454d74e5deb17d9d971c3d74a74f01a5a0ba519d079aeb897f730cfbb474/onnxruntime_genai-0.20.0-cp312-cp312-win_arm64.whl", hash = "sha256:ef44666617be0029c41d905066dee158342d9c7c9e8733d9b77815a10979b692", size = 4961244, upload-time = "2026-11-14T20:27:17.01Z" },
 ]
 
 [[package]]
