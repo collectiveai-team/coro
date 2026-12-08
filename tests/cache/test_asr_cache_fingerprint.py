@@ -48,9 +48,9 @@ def _fingerprint(**overrides) -> str:
 
 # MARK: Fingerprint Inputs
 def test_the_same_configuration_fingerprints_the_same():
-    # The CPU runtime version is part of the key: 1.31.1 must not reuse
-    # predictions cached under 1.31.0.
-    assert _fingerprint() == "16858ed9612ecb00d4c297009901bdf4"
+    # The runtime versions are part of the key: onnxruntime-genai 0.20.0 must
+    # not reuse predictions cached under 0.17.1.
+    assert _fingerprint() == "26549b695c0b58f098c1a68d2660aefa"
 
 
 @pytest.mark.parametrize(
