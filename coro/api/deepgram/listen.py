@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse, Response
 
 from coro.api.deepgram.render import render_deepgram
-from coro.api.deepgram.schemas import DeepgramErrorResponse
+from coro.api.deepgram.schemas import REDACT_USAGE_DOC, DeepgramErrorResponse
 from coro.api.dependencies import get_pipeline, get_settings
 from coro.api.diarization_need import pipeline_for_speakers
 from coro.api.exceptions import PROCESSING_FAILED_MESSAGE
@@ -183,6 +183,7 @@ async def listen(
     search: list[str] | None = Query(default=None, description=_NO_FEATURE_DOC),
     measurements: bool = Query(default=False, description=_NO_FEATURE_DOC),
     replace: list[str] | None = Query(default=None, description=_NO_FEATURE_DOC),
+    redact_usage: bool = Query(default=False, description=REDACT_USAGE_DOC),
     redact: list[str] | None = Query(
         default=None,
         description="**Refused with 400.** No redaction is performed, and returning "

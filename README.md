@@ -1151,14 +1151,17 @@ Behaviour worth knowing:
 
 ### What is and isn't supported
 
-This is a **documented subset**, not a full clone. Of Deepgram's 38
-pre-recorded parameters, 3 are honoured, 3 refused, and 32 ignored:
+This is a **documented subset**, not a full clone. Of Deepgram's 39
+pre-recorded parameters, 3 are honoured, 3 refused, and 33 ignored:
 
 | | parameters |
 |---|---|
 | **honoured** (3) | `diarize`, `utterances`, `language` |
 | **refused** with a `400` (3) | `redact`, `callback`, `callback_method` |
-| **accepted and ignored** (32) | everything else — `summarize`, `sentiment`, `topics`, `intents`, `detect_entities`, `paragraphs`, `search`, `multichannel`, `punctuate`, `smart_format`, `language_hint`, `model`, … |
+| **accepted and ignored** (33) | everything else — `summarize`, `sentiment`, `topics`, `intents`, `detect_entities`, `paragraphs`, `search`, `multichannel`, `punctuate`, `smart_format`, `language_hint`, `redact_usage`, `model`, … |
+
+Coro does not create Deepgram usage records. On REST and WebSocket,
+`redact_usage=true` does not hide query values in server or proxy logs.
 
 `language_hint` is accepted and ignored on REST and WebSocket, even when
 repeated (`?language_hint=es&language_hint=en`). It does not bias language

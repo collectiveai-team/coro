@@ -142,6 +142,12 @@ class TestDeepgramRequestContract:
     async def test_unknown_query_parameters_are_ignored(self):
         assert (await _listen("?some_future_deepgram_flag=true")).status_code == 200
 
+    async def test_redact_usage_leaves_transcription_unchanged(self):
+        baseline = await _listen()
+        response = await _listen("?redact_usage=true")
+        assert response.status_code == 200
+        assert response.json()["results"] == baseline.json()["results"]
+
     async def test_language_hint_is_accepted(self):
         assert (await _listen("?language=es")).status_code == 200
 
@@ -216,6 +222,7 @@ class TestSilentlyHarmfulParametersAreRefused:
         "query",
         [
             "?redact=pii",
+            "?redact=pii&redact_usage=true",
             "?callback=https://example.test/hook",
             "?callback_method=post",
         ],

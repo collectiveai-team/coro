@@ -696,7 +696,7 @@ wheels = [
 
 [[package]]
 name = "deepgram-sdk"
-version = "7.17.0"
+version = "7.21.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -705,9 +705,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d6/3f/02a1db07f310f37df9e0acf6580845bc767e656ca225cfe381a5b51a6daf/deepgram_sdk-7.17.0.tar.gz", hash = "sha256:6831641f27a288a2004b7c85be224ec7ecae3f007defc6cdacfe6538531a6de2", size = 262389, upload-time = "2026-11-04T11:33:03.691Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d8/f8/8ceb5c6ed61318ac06c933e0aa3bf9ed7aaaf146c7ba7036e97197685a1d/deepgram_sdk-7.21.0.tar.gz", hash = "sha256:ba28d12c5cc2d7ee88be86815ab28ce351eaa2f116d1fe47b1feb5747f7dbbc7", size = 269507, upload-time = "2026-12-02T10:24:54.906Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/11/68/09844a59e656d879fdbdac07194b46e6b9ba59f840cbfb2f7f40503ca205/deepgram_sdk-7.17.0-py3-none-any.whl", hash = "sha256:04266a9ec5c946fdaf30e3bf424ac3e2ea29ec4086e2a8af6bb351663805f2c1", size = 683233, upload-time = "2026-11-04T11:33:02.173Z" },
+    { url = "https://files.pythonhosted.org/packages/25/51/64edff0b242c698ee09eb3875f65b0a60235db4fbb202f52b4d088c53a49/deepgram_sdk-7.21.0-py3-none-any.whl", hash = "sha256:3061faba884bc2f3b91d5a0d341d41d3d7fe8ec3f6076dc2faa11ddae4a2e329", size = 691147, upload-time = "2026-12-02T10:24:53.53Z" },
 ]
 
 [[package]]

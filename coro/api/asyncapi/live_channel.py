@@ -26,6 +26,7 @@ from coro.api.deepgram.live_schemas import (
     DeepgramLiveMetadata,
     DeepgramLiveResults,
 )
+from coro.api.deepgram.schemas import REDACT_USAGE_DOC
 from coro.api.window_overrides import (
     OVERLAP_SECONDS_DOC,
     OVERLAP_SECONDS_PARAM,
@@ -172,6 +173,7 @@ _QUERY_SCHEMA: dict[str, JsonValue] = {
             "description": "Attach per-word speakers to the final Results frame.",
         },
         "language": {"type": "string", "description": "Passed through to the ASR backend."},
+        "redact_usage": {"type": "boolean", "description": REDACT_USAGE_DOC},
         "language_hint": {
             "type": "array",
             "items": {"type": "string"},

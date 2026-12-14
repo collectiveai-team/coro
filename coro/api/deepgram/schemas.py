@@ -27,6 +27,11 @@ from pydantic import BaseModel, ConfigDict
 from coro.api.utterances import UNKNOWN_SPEAKER_LABEL
 from coro.core.models import TranscriptWord
 
+REDACT_USAGE_DOC = (
+    "Accepted but ignored. Coro creates no Deepgram usage records. "
+    "This flag does not redact server or proxy logs."
+)
+
 MONO_CHANNEL_COUNT = 1
 """Uploads are converted to mono before transcription."""
 
