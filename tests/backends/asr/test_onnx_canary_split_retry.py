@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 from types import SimpleNamespace
 
 import onnxruntime as rt
@@ -141,10 +142,10 @@ async def test_less_than_five_seconds_of_uncovered_speech_is_not_retried():
 
 
 class RecordingSession:
-    """A real ``InferenceSession`` that records the file and providers it opened."""
+    """Record the graph source and providers requested for each real session."""
 
     def __init__(self, path, **kwargs) -> None:
-        self.file = str(path).rsplit("/", 1)[-1]
+        self.file = "<in-memory>" if isinstance(path, bytes) else Path(path).name
         self.providers = list(kwargs.get("providers") or [])
         self.session = _REAL_INFERENCE_SESSION(path, **kwargs)
         OPENED.append(self)
@@ -205,6 +206,7 @@ async def test_cuda_opens_fp32_on_cuda_int8_on_cpu_and_the_other_graphs_once(bui
     build(providers=_CUDA)
 
     assert sorted((s.file, s.providers) for s in OPENED) == [
+        ("<in-memory>", _CUDA),  # onnx-asr loads the preprocessor from bytes.
         (_INT8_STEP, ["CPUExecutionProvider"]),
         ("decoder_step.onnx", _CUDA),
         ("encoder-model.onnx", _CUDA),
