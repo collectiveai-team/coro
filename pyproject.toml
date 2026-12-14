@@ -63,7 +63,7 @@ dependencies = [
     # `coro run --server-url` uploads to an already-running server; imported
     # lazily, so it costs nothing on the in-process path.
     "httpx>=0.27.0",
-    "onnx-asr[hub]==0.11.0",
+    "onnx-asr[hub]==0.12.0",
     "pydantic-settings>=2.0.0",
     "python-multipart>=0.0.27",
     # Renders the OpenAPI and AsyncAPI contracts from one /docs URL. Official
