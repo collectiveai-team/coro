@@ -164,13 +164,13 @@ transport:
 | `POST /v1/listen`, `application/json` `{"url": ...}` ingest | REST | **refused** with an explicit 400 |
 | `wss://…/v1/listen` | WebSocket | **implemented** (`linear16`; other encodings refused) |
 | `listen/v2` | WebSocket **only** | **not implemented** |
-| 38 pre-recorded parameters | REST | 3 honoured, 3 refused, 32 accepted and ignored |
+| 39 pre-recorded parameters | REST | 3 honoured, 3 refused, 33 accepted and ignored |
 
 `listen/v2` is not a newer pre-recorded API. It exposes only `connect` —
 *"real-time conversational speech recognition with contextual turn detection"*
-— with 13 parameters that are all streaming concerns (`eot_threshold`,
-`eot_timeout_ms`, `eager_eot_threshold`, `encoding`, `sample_rate`,
-`language_hint`). `language_hint` also exists on v1 in `deepgram-sdk` 7.17.0.
+— with 14 query parameters in `deepgram-sdk` 7.21.0, including `eot_threshold`,
+`eot_timeout_ms`, `eager_eot_threshold`, `encoding` and `sample_rate`.
+Both v1 and v2 accept `language_hint` and `redact_usage`.
 There is no `v2` REST surface at all: the SDK has
 `listen/v1/media/` and no `listen/v2/media/`. So v2 is not a separate gap; it
 is part of the streaming gap below, and nothing about it applies to a
@@ -180,12 +180,17 @@ pre-recorded endpoint.
 
 **Refused (3)** — rule 5: `redact`, `callback`, `callback_method`.
 
-**Accepted and ignored (32):** everything else, each documented in the OpenAPI
+**Accepted and ignored (33):** everything else, each documented in the OpenAPI
 schema with what its absence means — the analysis features (`summarize`,
 `sentiment`, `topics`, `intents`, `detect_entities`, `paragraphs`, `search`,
 `measurements`, `replace`), the formatting knobs (`punctuate`, `smart_format`,
 `numerals`, `profanity_filter`, `filler_words`, `dictation`), `multichannel`,
 `detect_language`, `language_hint`, `model`, `version`, and any parameter Deepgram adds later.
+
+`redact_usage` applies to text parameters in Deepgram usage records. Coro
+creates no such records and ignores the flag on REST and WebSocket. It does
+not redact server or proxy logs. `redact` still requests transcript redaction
+and is refused.
 
 `language_hint` is accepted on REST and WebSocket, including repeated values,
 but does not bias detection or select a language. No current ASR Adapter
