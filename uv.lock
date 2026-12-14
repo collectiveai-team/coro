@@ -2839,16 +2839,16 @@ wheels = [
 
 [[package]]
 name = "scalar-fastapi"
-version = "1.10.1"
+version = "1.13.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "fastapi" },
     { name = "pydantic" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7b/3a/6c1dada2a2a110669a8b19642a32d79785124a4bd46158ca3babf85d72a0/scalar_fastapi-1.10.1.tar.gz", hash = "sha256:f44ae2c1c8f36360e7694e1774a52ad1e95779c0a6dbab4e94d90b950e82dfa6", size = 11453, upload-time = "2026-11-19T22:24:01.177Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e0/ab/b42e838834b786337721e2ecb60ea118ce5440300f87184be2a0e42b2b5e/scalar_fastapi-1.13.1.tar.gz", hash = "sha256:4d63c156e2be105120da517d653f3bae248f153627f33584cd89f6e7191f41a0", size = 12361, upload-time = "2026-12-03T13:56:36.532Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/50/9b/2aba1ca8e7daa0aa89d022eb5f9ccc55517ed5fe8550ecc30c9e800d9eed/scalar_fastapi-1.10.1-py3-none-any.whl", hash = "sha256:93d1708e1afbac081cb816391acad8b05d8433582159f799774c7c9a1a32f0e9", size = 8852, upload-time = "2026-11-19T22:24:00.106Z" },
+    { url = "https://files.pythonhosted.org/packages/e2/4a/e162446539f32a01307c11ce225337e3578a41df0d65c079ca1921ba4c85/scalar_fastapi-1.13.1-py3-none-any.whl", hash = "sha256:d00cb3c6182c6e8708201c2e7d7858e8fd729283c19ba36c7bd96f21ecfda895", size = 9187, upload-time = "2026-12-03T13:56:35.581Z" },
 ]
 
 [[package]]
