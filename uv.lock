@@ -182,16 +182,16 @@ wheels = [
 
 [[package]]
 name = "botica"
-version = "0.22.0"
+version = "0.23.1"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6b/f1/f9de375eea740e6add4c64e8b3a92bfbef608a17849a9c378a2e5ae2ade0/botica-0.22.0-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:54ec6ece3f6793cb853d30af4258d70a0a08ecd24ea3819384a0b562affef7c4", size = 6548592, upload-time = "2026-11-20T07:31:34.263Z" },
-    { url = "https://files.pythonhosted.org/packages/28/13/b1489692480a5ef499bcc1da4e9700211750bded93c28e81f49d80c5885b/botica-0.22.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:8a43046b17f2f7268f3f77abbecbf81f83d7b4ee1099e570d1b93f971cf2380f", size = 6042571, upload-time = "2026-11-20T07:31:36.398Z" },
-    { url = "https://files.pythonhosted.org/packages/4d/ee/932996a2b4827f027df77cff6d961e3585eb714b8d3331d020f558474723/botica-0.22.0-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:45fa8effd522ac626d6bb1452f96dd568dd23d12eedb2b2e26a71ad5ed6a2293", size = 6325829, upload-time = "2026-11-20T07:31:38.55Z" },
-    { url = "https://files.pythonhosted.org/packages/70/4a/70c19eff65c8eb158c8b7be6ff4ccceda4504e659eb91737728fe1e2426d/botica-0.22.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:903fdcfca765e6c6877a23e52eb4e0e081eb619e8c5fa02636b780e023505ed8", size = 6773840, upload-time = "2026-11-20T07:31:40.71Z" },
-    { url = "https://files.pythonhosted.org/packages/d9/5a/d506631e6ac4eacf29d98fc715e57aca9267bf2e1bcff535b8b0d6e3ce1b/botica-0.22.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:c87e7283412c6ec7d77472ac801239dec8cbd1b569e1096f8e5fb02590b45802", size = 6309573, upload-time = "2026-11-20T07:31:42.81Z" },
-    { url = "https://files.pythonhosted.org/packages/08/c1/549d05845ebb66efd4b87bef89189315399f90b812e7480091ac210ad6c1/botica-0.22.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:607855adc07f1b7ff1ceb05711af425c848204a697c4b3f76ec0556fe631542d", size = 6893218, upload-time = "2026-11-20T07:31:44.982Z" },
-    { url = "https://files.pythonhosted.org/packages/06/e6/412aa3bd62dedc26b403e9daedd3c9371aa9463f8902507bdd5d57c22440/botica-0.22.0-py3-none-win_amd64.whl", hash = "sha256:974fec2a060a6cd1f1259c7d1655327abd7145cc84fb383d924b350ed93e1662", size = 6409359, upload-time = "2026-11-20T07:31:47.292Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/9b/d89bf3b1bc75afae8eb0e44ab7b6ae0050322af458937d317f6641815fde/botica-0.23.1-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:5ad997900f854ab9f0282bb4aa49794ec2f1c77762a0b78f8715013df02ebded", size = 6556745, upload-time = "2026-11-25T02:15:53.981Z" },
+    { url = "https://files.pythonhosted.org/packages/03/23/abdf24a666ac1c2bb87c915aa5bde5d0b27268512193f6f2efd9f8eab295/botica-0.23.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:5493602707f825b20799de9db02d8c579801f89ceaa20174252316dc93536a09", size = 6048565, upload-time = "2026-11-25T02:15:56.233Z" },
+    { url = "https://files.pythonhosted.org/packages/93/da/6f88bf80c171d4d17e0d77a99bf3ab1c62e62b058a2a047743a0f5080dab/botica-0.23.1-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:b222e13caaffab32787b9a3aa91a54f8ee3bb81f3c31096cea852e11de8489ff", size = 6328130, upload-time = "2026-11-25T02:15:58.464Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/15/75f718e11d97427f6651172b011cf8e59d738b31259707baded085c0bb63/botica-0.23.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:e395812ef3af403ebf25dbddc1034e1aea48c183c4f1574b2a7603c583e0e0bf", size = 6777180, upload-time = "2026-11-25T02:15:59.954Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/8f/3d12712717f557a403b1dd7ba9af47717ae4f640362249fc529aced1d9a6/botica-0.23.1-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:dc4ae0368c2ec61f30472e2005c0c8a4836d7ee0bf0f5ef0de07ca8fc254270a", size = 6311729, upload-time = "2026-11-25T02:16:01.452Z" },
+    { url = "https://files.pythonhosted.org/packages/47/6b/c95341e723eaaafb5590c626385d142447788dd9729a6795f7fc5cc2dad6/botica-0.23.1-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:a14cd234a921b2a57e282d930b79ea7f9df2ba0abce85908d9aa9a1f20a76935", size = 6897700, upload-time = "2026-11-25T02:16:03.085Z" },
+    { url = "https://files.pythonhosted.org/packages/68/a1/d3fc8bbc8f1799b9a1ff64b5162c8fba6935640e96ac05f483fca4e5576d/botica-0.23.1-py3-none-win_amd64.whl", hash = "sha256:1bedd4b79f8e75ff834cae8c5331b0116b295c62dfa00db252863d098c23910e", size = 6425996, upload-time = "2026-11-25T02:16:04.913Z" },
 ]
 
 [[package]]
@@ -470,7 +470,7 @@ bench = [
     { name = "rich", specifier = ">=15.0.0" },
     { name = "simplejson", specifier = ">=3.0.0" },
 ]
-botica = [{ name = "botica", specifier = "==0.22.0" }]
+botica = [{ name = "botica", specifier = "==0.23.1" }]
 contracts = [
     { name = "cyclopts" },
     { name = "fastapi" },
