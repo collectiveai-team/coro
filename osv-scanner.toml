@@ -1,1 +1,5 @@
-# The lock and wheel dependency scans use this policy. No advisories are ignored.
+# The lock and wheel dependency scans use this policy.
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-01-31
+reason = "pillow 13.0.0 ImageMath crash on INT32_MIN / -1; no fixed release. coro does not use ImageMath. Re-check on each pillow release."
