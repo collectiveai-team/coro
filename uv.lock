@@ -2003,22 +2003,22 @@ wheels = [
 
 [[package]]
 name = "onnxruntime-genai-cuda"
-version = "0.18.0"
+version = "0.20.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "onnxruntime-gpu" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c7/ec/ba2029d5c5ef71f01a29629c4fc0f35cbfa7a31f42720279ce2b61c84dc6/onnxruntime_genai_cuda-0.18.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:739f316a48045fbf572b04c77754e7b0a526343bdff32c0f2ee0b3b397688b60", size = 16676433, upload-time = "2026-10-14T04:25:02.023Z" },
-    { url = "https://files.pythonhosted.org/packages/58/bb/431542d1378847a05a7ba1a6d2d56be9f4d3e3e5f31b6e830f16cda73dc6/onnxruntime_genai_cuda-0.18.0-cp312-cp312-manylinux_2_34_aarch64.whl", hash = "sha256:1205e175cf58bd50b921d211cb4118c5ff5f8402b97ee4feafc118bfb6c9a8ea", size = 16836603, upload-time = "2026-10-14T04:25:04.256Z" },
-    { url = "https://files.pythonhosted.org/packages/f9/7f/40dad15877446000c8e4828f9795f7f40232c37f4642e813df16d45f264a/onnxruntime_genai_cuda-0.18.0-cp312-cp312-win_amd64.whl", hash = "sha256:138a0a2538f035514206866c5cfc1821e225874c7478ece276e659fb97b798a0", size = 8641177, upload-time = "2026-10-14T04:25:06.582Z" },
-    { url = "https://files.pythonhosted.org/packages/14/14/35259828c321ab91d878de7a596be6d0426b354138fca80268169b52e108/onnxruntime_genai_cuda-0.18.0-cp312-cp312-win_arm64.whl", hash = "sha256:24fb3f3458768d23f064610bc550a7a811f03d0876a2692953f42f5514b98845", size = 6202366, upload-time = "2026-10-14T04:25:08.589Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/21/f7c117620a8bd20abc03be0decfa54e243c8309b36d9fc849b893c7a36ad/onnxruntime_genai_cuda-0.20.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:41f0b007b21e405a756aba8467314b528d09cca47f18112bcbf5715ee905ca6e", size = 13191926, upload-time = "2026-11-14T20:27:59.428Z" },
+    { url = "https://files.pythonhosted.org/packages/5f/d5/7d5cffdf4c401cc9596a6d2cf8d398d65a51561eb967a9df8532bfb72041/onnxruntime_genai_cuda-0.20.0-cp312-cp312-manylinux_2_34_aarch64.whl", hash = "sha256:66c1c46c6c48ee6cb43cb1545a1c28b0021ab3762fbe3e1ddbecc60a66cdfe41", size = 13013601, upload-time = "2026-11-14T20:28:02.057Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/b7/72d020d08c857ad0239137875e52ce47cda4e62df019b98c79923d89032b/onnxruntime_genai_cuda-0.20.0-cp312-cp312-win_amd64.whl", hash = "sha256:9bc5b2e916b9b571b87bffb74be8de12cea87c29fa63f2b7516368a0d77b4526", size = 9699758, upload-time = "2026-11-14T20:28:04.423Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/8b/7c85df03bfaa00bb038dad4e193501912fc67224edfc4b1f55f1051f47b6/onnxruntime_genai_cuda-0.20.0-cp312-cp312-win_arm64.whl", hash = "sha256:d482529fdd927dc3abd0843c0505b809880029ba1177b16cd7521dfd1d3c0c8b", size = 7131290, upload-time = "2026-11-14T20:28:06.881Z" },
 ]
 
 [[package]]
 name = "onnxruntime-gpu"
-version = "1.31.0"
+version = "1.32.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "flatbuffers" },
@@ -2027,9 +2027,9 @@ dependencies = [
     { name = "protobuf" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8f/48/6fbfdbce25e5756c7b9ff8f40645d98b166b8022cf00ede58a2bb4571b8e/onnxruntime_gpu-1.31.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:b52998a075de27ff30e46a125001822541fa5b03f5d31398ab0e50789d80c51c", size = 255569162, upload-time = "2026-10-09T03:56:36.267Z" },
-    { url = "https://files.pythonhosted.org/packages/a5/09/35056a35bed6928e54200344af636b76249c3407688c4095c2b88cc950c8/onnxruntime_gpu-1.31.0-cp312-cp312-manylinux_2_34_aarch64.whl", hash = "sha256:f2bf79ef829f3a17cc038f1a4c5abfeb686e1d3349def8d50323503854ffa515", size = 212350852, upload-time = "2026-10-09T03:35:48.401Z" },
-    { url = "https://files.pythonhosted.org/packages/7e/ff/035730b399eea860df5952a76cc489cb34a663e5341eb6f53d892a5f7f2c/onnxruntime_gpu-1.31.0-cp312-cp312-win_amd64.whl", hash = "sha256:e6bd756a3022a1a5a0217f35814e40e6e04fd1e497a5be78f991f6bfefad2fba", size = 168098204, upload-time = "2026-10-09T03:31:46.183Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/8b/c48e90baf9b9389c4c709dae202938e03a01c7ffc792888bafcf60e9a6b6/onnxruntime_gpu-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:09637f3e38a1addc308dec5ef825a36eeb786e9615f45ec76aa29909df5cdd36", size = 251396935, upload-time = "2026-11-13T10:44:22.067Z" },
+    { url = "https://files.pythonhosted.org/packages/23/ae/49cf240c83e71385e482b37bfdf592d3c5da5d4736d8d27b4b551f3ca9d9/onnxruntime_gpu-1.32.0-cp312-cp312-manylinux_2_34_aarch64.whl", hash = "sha256:44c135429a1a24a5b7fa417dc0164164c34aadc1c6c03273a5b918a1339530f2", size = 311905052, upload-time = "2026-11-13T10:22:38.69Z" },
+    { url = "https://files.pythonhosted.org/packages/ee/3b/6ce3c2548db5f8f3e639373640fa7f7fcdbcbce7b754971c0b293ab105b5/onnxruntime_gpu-1.32.0-cp312-cp312-win_amd64.whl", hash = "sha256:d8bc5d7668872889d605c1e7253581e021db7dea41a142ad2ab78d6d96f3f289", size = 157765830, upload-time = "2026-11-13T10:08:52.526Z" },
 ]
 
 [[package]]
