@@ -243,7 +243,7 @@ def segments_from_predictions(
         ``(start_seconds, end_seconds, speaker_index)`` tuples.
 
     """
-    from nemo.collections.asr.models.sortformer_diar_models import ts_vad_post_processing
+    from nemo.collections.asr.parts.utils.vad_utils import ts_vad_post_processing
 
     matrix = _as_frames_by_speaker(preds)
     raw_segments: list[tuple[float, float, int]] = []

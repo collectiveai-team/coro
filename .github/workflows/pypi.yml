@@ -10,6 +10,8 @@ name: Publish to PyPI
 # the top-level workflow. The `release: published` trigger below is retained as
 # a fallback for releases published by a human/PAT (those do cascade); re-run
 # manually via the Actions tab (workflow_dispatch) any time.
+# The wheel dependency scan runs before the publishing job gets its OIDC token.
+# It samples fresh Linux resolutions; future PyPI uploads can change them.
 #
 # Setup required (one-time, on PyPI):
 #   pypi.org -> project `coro-asr` -> Publishing -> Add a Trusted Publisher:
@@ -30,19 +32,78 @@ permissions:
   contents: read
 
 jobs:
+  resolve-wheel:
+    name: resolve wheel dependencies from PyPI
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        id: checkout
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.inputs.ref || github.ref }}
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.11.12"
+          enable-cache: false
+
+      - name: Resolve Linux CPU and CUDA wheel extras without uv.lock
+        shell: bash
+        run: |
+          uv build --wheel
+          wheel=(dist/*.whl)
+          test "${#wheel[@]}" -eq 1
+          test -f "${wheel[0]}"
+          for extra in cpu cuda; do
+            printf 'coro-asr[%s] @ file://%s/%s\n' "$extra" "$PWD" "${wheel[0]}" > "$RUNNER_TEMP/$extra.in"
+            uv --no-config pip compile --python 3.12 --no-header --no-annotate \
+              --output-file "$RUNNER_TEMP/$extra-requirements.txt" "$RUNNER_TEMP/$extra.in"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pypi-requirements
+          path: |
+            ${{ runner.temp }}/cpu-requirements.txt
+            ${{ runner.temp }}/cuda-requirements.txt
+          if-no-files-found: error
+
+  scan-wheel:
+    name: scan PyPI wheel dependencies
+    needs: resolve-wheel
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@v2.7.1
+    with:
+      ref: ${{ needs.resolve-wheel.outputs.commit }}
+      download-artifact: pypi-requirements
+      upload-sarif: false
+      scan-args: |-
+        --config=osv-scanner.toml
+        --no-resolve
+        --lockfile=cpu-requirements.txt
+        --lockfile=cuda-requirements.txt
+
   pypi:
     name: build & publish
+    needs: [resolve-wheel, scan-wheel]
     runs-on: ubuntu-latest
     environment:
       name: pypi
       url: https://pypi.org/p/coro-asr
     permissions:
+      contents: read
       id-token: write # OIDC for Trusted Publishing
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          ref: ${{ github.event.inputs.ref || github.ref }}
+          ref: ${{ needs.resolve-wheel.outputs.commit }}
           fetch-depth: 0 # hatch-vcs needs tags/history
 
       - name: Install uv
