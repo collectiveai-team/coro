@@ -123,7 +123,7 @@ cuda = [
     # lands in the same nvidia/cudnn dir and mixes sublibrary versions
     # (CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH), so declare the cu13 wheel instead.
     "nvidia-cudnn-cu13>=9.0.0.0",
-    "torch>=2.12.1,<2.16",  # Same limit as the cpu extra.
+    "torch>=2.12.1,<2.16",
     "torchaudio>=2.1.0,<4.0",
     "onnxruntime-gpu!=1.24.1,>=1.27.0",
     "onnxruntime-genai-cuda>=0.14.0",
