@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "compiledAt": "2026-11-29T07:55:58Z",
-  "compiledBy": "botica 0.22.0",
+  "compiledAt": "2026-12-28T03:36:58Z",
+  "compiledBy": "botica 0.23.1",
   "manual": true,
   "sources": [
     {
@@ -442,8 +442,10 @@
       "scope": [
         "AGENTS.md",
         "CONTEXT.md",
+        "CONTRIBUTING.md",
         "CONVENTIONS.md",
         "README.md",
+        "SECURITY.md",
         ".github/pull_request_template.md",
         ".github/ISSUE_TEMPLATE/**",
         "coro/recipes/calibration_corpus/README.md",
@@ -652,8 +654,10 @@
       "scope": [
         "AGENTS.md",
         "CONTEXT.md",
+        "CONTRIBUTING.md",
         "CONVENTIONS.md",
         "README.md",
+        "SECURITY.md",
         ".github/pull_request_template.md",
         ".github/ISSUE_TEMPLATE/**",
         "coro/__init__.py",
