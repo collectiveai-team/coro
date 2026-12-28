@@ -109,7 +109,8 @@ Changelog = "https://github.com/collectiveai-team/coro/releases"
 # the runtime is supplied solely by the selected extra (onnxruntime / onnxruntime-gpu).
 [project.optional-dependencies]
 cpu = [
-    "torch>=2.12.1,<4.0",
+    # Torch 2.16 has no torch.jit.script, which NeMo 3.1.0 uses. Re-check on each NeMo release.
+    "torch>=2.12.1,<2.16",
     "torchaudio>=2.1.0,<4.0",
     "onnxruntime>=1.22,!=1.24.1",
     "onnxruntime-genai>=0.14.0",
@@ -122,7 +123,7 @@ cuda = [
     # lands in the same nvidia/cudnn dir and mixes sublibrary versions
     # (CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH), so declare the cu13 wheel instead.
     "nvidia-cudnn-cu13>=9.0.0.0",
-    "torch>=2.12.1,<4.0",
+    "torch>=2.12.1,<2.16",  # Same limit as the cpu extra.
     "torchaudio>=2.1.0,<4.0",
     "onnxruntime-gpu!=1.24.1,>=1.27.0",
     "onnxruntime-genai-cuda>=0.14.0",
